@@ -5,7 +5,6 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -123,7 +122,8 @@ private data class EmbeddedTrackOption(
     val isSelected: Boolean
 )
 
-@OptIn(UnstableApi::class, ExperimentalTvMaterial3Api::class)
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun VideoPlayerScreen(
     container: AppContainer,
@@ -1082,7 +1082,7 @@ private fun SheetOptionRow(
     }
 }
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 private fun buildTvExoPlayer(
     context: Context,
     container: AppContainer,
@@ -1117,6 +1117,7 @@ private fun buildTvExoPlayer(
         .build()
 }
 
+@androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 private fun extractTracks(tracks: Tracks, trackType: Int): List<EmbeddedTrackOption> {
     val result = mutableListOf<EmbeddedTrackOption>()
     var counter = 1
