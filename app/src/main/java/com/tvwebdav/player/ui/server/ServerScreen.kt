@@ -120,9 +120,9 @@ fun ServerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 32.dp, vertical = 32.dp)
+                .padding(horizontal = 32.dp, vertical = 20.dp)
         ) {
-            // Netflix-inspired header
+            // Compact Netflix-inspired header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -132,36 +132,36 @@ fun ServerScreen(
                 Text(
                     text = "WEBFLIX",
                     color = NetflixColors.Red,
-                    fontSize = 30.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 3.sp
+                    letterSpacing = 2.sp
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "TV",
                     color = NetflixColors.TextSecondary,
-                    fontSize = 18.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = "选择或添加 WebDAV 媒体库",
-                    color = NetflixColors.TextSecondary,
-                    fontSize = 16.sp
+                    color = NetflixColors.TextMuted,
+                    fontSize = 13.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "我的 WebDAV 服务器",
                 color = NetflixColors.White,
-                fontSize = 24.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Generous 4-side contentPadding prevents focused 1.05x cards & borders from clipping
             LazyVerticalGrid(

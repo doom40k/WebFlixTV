@@ -334,53 +334,65 @@ private fun NetflixTopBar(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF0E0E0E))
-            .padding(horizontal = 36.dp, vertical = 14.dp)
+            .padding(horizontal = 28.dp, vertical = 6.dp)
     ) {
         Text(
             text = "WEBFLIX",
             color = NetflixColors.Red,
-            fontSize = 22.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp
+            letterSpacing = 1.5.sp
         )
 
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(2.dp))
 
         if (uiState.canNavigateBack) {
             ToolbarChip(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
-                label = "返回上级",
+                label = "返回",
                 isActive = false,
                 onClick = onNavigateUp
             )
         }
 
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+        ) {
             Text(
                 text = uiState.server?.name.orEmpty(),
-                color = NetflixColors.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = NetflixColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
+                text = "•",
+                color = NetflixColors.TextMuted,
+                fontSize = 11.sp
+            )
+            Text(
                 text = uiState.currentPath,
                 color = NetflixColors.TextMuted,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
 
         // View mode switch (Card / List)
         ToolbarChip(
             icon = if (uiState.viewMode == ViewMode.CARD) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
-            label = if (uiState.viewMode == ViewMode.CARD) "卡片视图" else "列表视图",
+            label = if (uiState.viewMode == ViewMode.CARD) "卡片" else "列表",
             isActive = true,
             onClick = onToggleViewMode
         )
@@ -434,7 +446,7 @@ private fun ToolbarChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
+        shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(6.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (isActive) Color(0xFF2D1517) else NetflixColors.Surface,
             contentColor = if (isActive) NetflixColors.White else NetflixColors.TextSecondary,
@@ -444,24 +456,24 @@ private fun ToolbarChip(
         border = ClickableSurfaceDefaults.border(
             border = Border(
                 border = BorderStroke(1.dp, if (isActive) NetflixColors.Red else NetflixColors.BorderSubtle),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(6.dp)
             ),
             focusedBorder = Border(
                 border = BorderStroke(2.dp, NetflixColors.Red),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(6.dp)
             )
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         ) {
-            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(16.dp))
-            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(13.dp))
+            Text(text = label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             if (trailingIcon != null) {
-                Icon(imageVector = trailingIcon, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(imageVector = trailingIcon, contentDescription = null, modifier = Modifier.size(12.dp))
             }
         }
     }
@@ -479,10 +491,10 @@ private fun HeroPreviewBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .height(66.dp)
             .background(NetflixColors.Background)
     ) {
-        // Atmospheric backdrop on right half
+        // Subtle atmospheric backdrop on right edge
         if (backdropItem != null && backdropItem.type == MediaType.IMAGE) {
             AsyncImage(
                 model = WebDavImageModel(
@@ -490,40 +502,39 @@ private fun HeroPreviewBanner(
                     url = backdropItem.fullUrl,
                     lastModifiedMillis = backdropItem.lastModifiedMillis,
                     isThumbnail = true,
-                    targetWidthPx = 720,
-                    targetHeightPx = 405
+                    targetWidthPx = 480,
+                    targetHeightPx = 270
                 ),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxWidth(0.58f)
+                    .fillMaxWidth(0.36f)
                     .fillMaxHeight()
                     .align(Alignment.CenterEnd)
             )
         } else {
-            // Cinema-grade subtle crimson radial ambiance for videos/folders
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.6f)
+                    .fillMaxWidth(0.4f)
                     .fillMaxHeight()
                     .align(Alignment.CenterEnd)
                     .background(
                         Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color(0xFF280C0E), Color(0xFF1A090B))
+                            colors = listOf(Color.Transparent, Color(0xFF240B0D), Color(0xFF19090B))
                         )
                     )
             )
         }
 
-        // Horizontal blend scrim (left opaque -> right translucent)
+        // Horizontal blend scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         0.0f to NetflixColors.Background,
-                        0.46f to NetflixColors.Background,
-                        0.76f to Color(0x88141414),
+                        0.64f to NetflixColors.Background,
+                        0.86f to Color(0x88141414),
                         1.0f to Color(0x33141414)
                     )
                 )
@@ -541,18 +552,19 @@ private fun HeroPreviewBanner(
                 )
         )
 
-        // Hero metadata details
+        // Sleek compact focused-item info strip so the main grid/list dominates the screen
         Column(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .fillMaxWidth(0.62f)
+                .fillMaxWidth(0.78f)
                 .fillMaxHeight()
-                .padding(horizontal = 36.dp, vertical = 12.dp)
+                .padding(horizontal = 32.dp, vertical = 4.dp)
         ) {
             if (focusedItem != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     val (badgeText, badgeColor) = when (focusedItem.type) {
                         MediaType.FOLDER -> "文件夹" to Color(0xFF3A3A3A)
@@ -563,76 +575,76 @@ private fun HeroPreviewBanner(
                     Box(
                         modifier = Modifier
                             .background(badgeColor, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = badgeText,
                             color = NetflixColors.White,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = "共 $totalCount 项",
-                        color = NetflixColors.TextMuted,
-                        fontSize = 12.sp
+                        text = focusedItem.name,
+                        color = NetflixColors.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                Text(
-                    text = focusedItem.name,
-                    color = NetflixColors.White,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                val metaParts = buildList {
-                    if (focusedItem.type != MediaType.FOLDER) {
-                        add("大小 ${MediaFormatters.formatFileSize(focusedItem.sizeBytes)}")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val metaParts = buildList {
+                        add("共 $totalCount 项")
+                        if (focusedItem.type != MediaType.FOLDER) {
+                            add("大小 ${MediaFormatters.formatFileSize(focusedItem.sizeBytes)}")
+                        }
+                        if (focusedItem.lastModifiedMillis > 0L) {
+                            add("修改于 ${MediaFormatters.formatDateTime(focusedItem.lastModifiedMillis)}")
+                        }
+                        if (watchProgress != null && watchProgress.durationMs > 0L && !watchProgress.isNearlyFinished) {
+                            add("已看 ${MediaFormatters.formatDuration(watchProgress.positionMs)} / ${MediaFormatters.formatDuration(watchProgress.durationMs)}")
+                        }
                     }
-                    if (focusedItem.lastModifiedMillis > 0L) {
-                        add("修改于 ${MediaFormatters.formatDateTime(focusedItem.lastModifiedMillis)}")
-                    }
-                    if (watchProgress != null && watchProgress.durationMs > 0L && !watchProgress.isNearlyFinished) {
-                        add("已观看 ${MediaFormatters.formatDuration(watchProgress.positionMs)} / ${MediaFormatters.formatDuration(watchProgress.durationMs)}")
-                    }
-                }
-                Text(
-                    text = metaParts.joinToString("  •  "),
-                    color = NetflixColors.TextSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    Text(
+                        text = metaParts.joinToString("  •  "),
+                        color = NetflixColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
 
-                if (watchProgress != null && watchProgress.progressFraction > 0.01f) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(240.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF3E3E3E))
-                    ) {
+                    if (watchProgress != null && watchProgress.progressFraction > 0.01f) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(watchProgress.progressFraction)
-                                .fillMaxHeight()
-                                .background(NetflixColors.Red)
-                        )
+                                .width(110.dp)
+                                .height(3.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF3E3E3E))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(watchProgress.progressFraction)
+                                    .fillMaxHeight()
+                                    .background(NetflixColors.Red)
+                            )
+                        }
                     }
                 }
             } else {
                 Text(
                     text = "使用遥控器方向键浏览媒体库",
                     color = NetflixColors.TextSecondary,
-                    fontSize = 18.sp
+                    fontSize = 13.sp
                 )
             }
         }
@@ -653,9 +665,9 @@ private fun MediaCardGrid(
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(4),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 28.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(items, key = { it.path }) { item ->
@@ -866,8 +878,8 @@ private fun MediaDetailList(
 ) {
     LazyColumn(
         state = listState,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 28.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(items, key = { it.path }) { item ->
@@ -904,7 +916,7 @@ private fun MediaListRow(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height(56.dp)
             .focusRequester(focusRequester)
             .onFocusChanged { state ->
                 isFocused = state.isFocused
@@ -942,8 +954,8 @@ private fun MediaListRow(
             // Compact 16:9 thumbnail / icon
             Box(
                 modifier = Modifier
-                    .width(88.dp)
-                    .height(50.dp)
+                    .width(78.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(0xFF171717)),
                 contentAlignment = Alignment.Center
