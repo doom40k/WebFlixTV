@@ -94,7 +94,7 @@ class BrowserViewModel(
 
     fun attachServer(server: WebDavServer) {
         val currentServer = _uiState.value.server
-        if (currentServer?.id == server.id && currentServer.normalizedBaseUrl == server.normalizedBaseUrl) {
+        if (currentServer == server) {
             return
         }
         navigationStack.clear()

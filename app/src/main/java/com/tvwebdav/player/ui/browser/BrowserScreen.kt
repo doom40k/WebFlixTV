@@ -166,9 +166,11 @@ fun BrowserScreen(
             listState.scrollToItem(scrollIndex, scrollOffset)
         }
 
-        // Wait for composition pass so the target item's FocusRequester is attached
+        // Wait for composition pass so the target item's FocusRequester is attached.
+        // If view mode changed (e.g. Card -> List), fallbackIndex might leave resolvedIndex off-screen;
+        // fall back to scrolling directly to resolvedIndex so focus is always restored.
         val targetKey = items[resolvedIndex].path
-        repeat(4) {
+        repeat(5) { attempt ->
             withFrameNanos { }
             val requester = focusRequesters[targetKey]
             if (requester != null) {
@@ -176,6 +178,12 @@ fun BrowserScreen(
                 if (focused) {
                     viewModel.consumePendingRestore(target.token)
                     return@LaunchedEffect
+                }
+            } else if (attempt == 1 && scrollIndex != resolvedIndex) {
+                if (uiState.viewMode == ViewMode.CARD) {
+                    gridState.scrollToItem(resolvedIndex, 0)
+                } else {
+                    listState.scrollToItem(resolvedIndex, 0)
                 }
             }
             delay(24)
@@ -236,7 +244,7 @@ fun BrowserScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 36.dp)
+                .padding(horizontal = 20.dp)
         ) {
             when {
                 uiState.isLoading && uiState.items.isEmpty() -> {
@@ -647,7 +655,7 @@ private fun MediaCardGrid(
         columns = GridCells.Fixed(4),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 40.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(items, key = { it.path }) { item ->
@@ -859,7 +867,7 @@ private fun MediaDetailList(
     LazyColumn(
         state = listState,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(items, key = { it.path }) { item ->

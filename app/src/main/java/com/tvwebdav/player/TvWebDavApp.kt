@@ -13,19 +13,31 @@ import com.tvwebdav.player.data.webdav.WebDavClient
 
 /**
  * Lightweight dependency container owned by the Application process.
+ * Heavy I/O components (Room, Coil ImageLoader, thumbnail disk cache) are initialized lazily
+ * so Application.onCreate() finishes immediately without delaying the first TV frame.
  */
-class AppContainer(application: Application) {
-    val database: AppDatabase = AppDatabase.create(application)
-    val serverDao = database.serverDao()
-    val watchHistoryDao = database.watchHistoryDao()
-    val userPreferences = UserPreferencesRepository(application)
-    val webDavClient = WebDavClient()
-    val thumbDiskCache = ThumbnailDiskCacheManager(application.cacheDir)
-    val imageLoader: ImageLoader = TvImageLoaderFactory.create(
-        context = application,
-        webDavClient = webDavClient,
-        thumbCache = thumbDiskCache
-    )
+class AppContainer(private val application: Application) {
+    val database: AppDatabase by lazy { AppDatabase.create(application) }
+    val serverDao by lazy { database.serverDao() }
+    val watchHistoryDao by lazy { database.watchHistoryDao() }
+    val userPreferences: UserPreferencesRepository by lazy { UserPreferencesRepository(application) }
+    val webDavClient: WebDavClient by lazy { WebDavClient() }
+    val thumbDiskCache: ThumbnailDiskCacheManager by lazy { ThumbnailDiskCacheManager(application.cacheDir) }
+
+    private val imageLoaderLazy = lazy {
+        TvImageLoaderFactory.create(
+            context = application,
+            webDavClient = webDavClient,
+            thumbCache = thumbDiskCache
+        )
+    }
+    val imageLoader: ImageLoader by imageLoaderLazy
+
+    fun trimImageMemoryCache() {
+        if (imageLoaderLazy.isInitialized()) {
+            imageLoader.memoryCache?.clear()
+        }
+    }
 }
 
 class TvWebDavApp : Application(), SingletonImageLoader.Factory {
@@ -46,12 +58,12 @@ class TvWebDavApp : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             // Proactively release cached bitmaps under memory pressure on low-RAM TV devices
-            container.imageLoader.memoryCache?.clear()
+            container.trimImageMemoryCache()
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        container.imageLoader.memoryCache?.clear()
+        container.trimImageMemoryCache()
     }
 }

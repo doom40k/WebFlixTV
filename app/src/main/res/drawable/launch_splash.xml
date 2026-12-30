@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Netflix obsidian dark background shown immediately on frame 0 -->
+    <item>
+        <color android:color="#141414" />
+    </item>
+    <!-- Centered crimson play emblem -->
+    <item
+        android:width="112dp"
+        android:height="112dp"
+        android:drawable="@drawable/ic_app_logo"
+        android:gravity="center" />
+</layer-list>

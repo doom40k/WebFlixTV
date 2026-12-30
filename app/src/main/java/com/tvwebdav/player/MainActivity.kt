@@ -15,7 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.ExperimentalTvMaterial3Api
 import com.tvwebdav.player.domain.model.MediaItem
 import com.tvwebdav.player.domain.model.WebDavServer
 import com.tvwebdav.player.ui.browser.BrowserScreen
@@ -56,6 +59,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun WebFlixTvAppHost(container: AppContainer) {
     val serverViewModel: ServerViewModel = viewModel(factory = ServerViewModel.Factory(container))
@@ -63,10 +67,12 @@ private fun WebFlixTvAppHost(container: AppContainer) {
 
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Loading) }
 
-    // Auto-enter the last connected WebDAV server on launch
+    // Auto-enter the last connected WebDAV server on launch off the main thread
     LaunchedEffect(Unit) {
-        val prefs = container.userPreferences.preferencesFlow.first()
-        val lastServer = prefs.lastServerId?.let { container.serverDao.getById(it)?.toDomain() }
+        val lastServer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val prefs = container.userPreferences.preferencesFlow.first()
+            prefs.lastServerId?.let { container.serverDao.getById(it)?.toDomain() }
+        }
         route = if (lastServer != null) {
             browserViewModel.attachServer(lastServer)
             AppRoute.Browser(lastServer)
@@ -83,7 +89,22 @@ private fun WebFlixTvAppHost(container: AppContainer) {
         when (val current = route) {
             AppRoute.Loading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = NetflixColors.Red)
+                    androidx.compose.foundation.layout.Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp)
+                    ) {
+                        androidx.tv.material3.Text(
+                            text = "WEBFLIX TV",
+                            color = NetflixColors.Red,
+                            fontSize = 36.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                            letterSpacing = 4.sp
+                        )
+                        CircularProgressIndicator(
+                            color = NetflixColors.Red,
+                            strokeWidth = 3.dp
+                        )
+                    }
                 }
             }
 
