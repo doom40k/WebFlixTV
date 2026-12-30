@@ -148,11 +148,14 @@ fun VideoPlayerScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var showControls by remember { mutableStateOf(true) }
+    var showSeekBarOnly by remember { mutableStateOf(false) }
+    var seekBarHideTrigger by remember { mutableIntStateOf(0) }
     var activeSheet by remember { mutableStateOf(PlayerSheet.NONE) }
     var controlsHideTrigger by remember { mutableIntStateOf(0) }
 
-    // Debounced seek accumulation (+10s / -10s) to avoid flooding WebDAV with Range reconnects
+    // Debounced seek accumulation (+10s / -10s, accelerated on hold) without flooding WebDAV Range requests
     var pendingSeekDeltaMs by remember { mutableLongStateOf(0L) }
+    var seekAnchorPositionMs by remember { mutableLongStateOf(0L) }
     var seekCommitJob by remember { mutableStateOf<Job?>(null) }
     var resumeBannerText by remember { mutableStateOf<String?>(null) }
 
@@ -193,24 +196,47 @@ fun VideoPlayerScreen(
     }
 
     fun triggerControlsVisible() {
+        showSeekBarOnly = false
         showControls = true
         controlsHideTrigger++
     }
 
-    fun scheduleSeekBy(deltaMs: Long) {
-        val basePos = if (pendingSeekDeltaMs == 0L) exoPlayer.currentPosition else currentPositionMs
-        pendingSeekDeltaMs += deltaMs
-        val previewTarget = (basePos + deltaMs).coerceIn(0L, durationMs.coerceAtLeast(1L))
-        currentPositionMs = previewTarget
-        triggerControlsVisible()
+    fun commitPendingSeekNow() {
+        if (pendingSeekDeltaMs == 0L) return
+        seekCommitJob?.cancel()
+        val maxDur = exoPlayer.duration.coerceAtLeast(durationMs).coerceAtLeast(1L)
+        val target = (seekAnchorPositionMs + pendingSeekDeltaMs).coerceIn(0L, maxDur)
+        exoPlayer.seekTo(target)
+        currentPositionMs = target
+        pendingSeekDeltaMs = 0L
+        seekBarHideTrigger++
+    }
+
+    fun scheduleSeekBy(
+        deltaMs: Long,
+        openFullControls: Boolean = false,
+        commitDelayMs: Long = 380L
+    ) {
+        val maxDur = exoPlayer.duration.coerceAtLeast(durationMs).coerceAtLeast(1L)
+        if (pendingSeekDeltaMs == 0L) {
+            seekAnchorPositionMs = exoPlayer.currentPosition.coerceIn(0L, maxDur)
+        }
+        val nextTarget = (seekAnchorPositionMs + pendingSeekDeltaMs + deltaMs).coerceIn(0L, maxDur)
+        pendingSeekDeltaMs = nextTarget - seekAnchorPositionMs
+        currentPositionMs = nextTarget
+
+        if (openFullControls) {
+            triggerControlsVisible()
+        } else {
+            // Keep interactive bottom button bar hidden so long-pressing Left/Right never hijacks focus!
+            showSeekBarOnly = true
+            seekBarHideTrigger++
+        }
 
         seekCommitJob?.cancel()
         seekCommitJob = scope.launch {
-            delay(380)
-            val target = (exoPlayer.currentPosition + pendingSeekDeltaMs)
-                .coerceIn(0L, exoPlayer.duration.coerceAtLeast(1L))
-            exoPlayer.seekTo(target)
-            pendingSeekDeltaMs = 0L
+            delay(commitDelayMs)
+            commitPendingSeekNow()
         }
     }
 
@@ -330,6 +356,14 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Auto-hide seek-only progress bar 1.4s after seek commits
+    LaunchedEffect(seekBarHideTrigger, pendingSeekDeltaMs, showSeekBarOnly) {
+        if (showSeekBarOnly && pendingSeekDeltaMs == 0L) {
+            delay(1_400)
+            showSeekBarOnly = false
+        }
+    }
+
     // Auto-hide Netflix OSD after 5 seconds when playing and no sheet is open
     LaunchedEffect(controlsHideTrigger, isPlaying, activeSheet) {
         if (showControls && isPlaying && activeSheet == PlayerSheet.NONE && pendingSeekDeltaMs == 0L) {
@@ -358,6 +392,10 @@ fun VideoPlayerScreen(
                 showControls = false
                 runCatching { rootFocusRequester.requestFocus() }
             }
+            showSeekBarOnly -> {
+                commitPendingSeekNow()
+                showSeekBarOnly = false
+            }
             else -> {
                 val exitPath = currentVideo?.path.orEmpty()
                 persistCurrentProgress(currentVideo, exoPlayer.currentPosition, exoPlayer.duration)
@@ -366,6 +404,8 @@ fun VideoPlayerScreen(
         }
     }
 
+    var isLongPressSeeking by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -373,8 +413,35 @@ fun VideoPlayerScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                val code = native.keyCode
+
+                // Commit immediately when releasing a long-held Left/Right seek key
+                if (keyEvent.type == KeyEventType.KeyUp) {
+                    if (!showControls && activeSheet == PlayerSheet.NONE &&
+                        (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)
+                    ) {
+                        if (isLongPressSeeking && pendingSeekDeltaMs != 0L) {
+                            isLongPressSeeking = false
+                            commitPendingSeekNow()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val code = keyEvent.nativeKeyEvent.keyCode
+
+                // Smoothly accelerate step when holding down rewind/fast-forward
+                val repeat = native.repeatCount
+                if (repeat > 0 && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    isLongPressSeeking = true
+                }
+                val stepMs = when {
+                    repeat >= 16 -> 30_000L
+                    repeat >= 6 -> 20_000L
+                    else -> 10_000L
+                }
 
                 // Global media remote keys always work
                 when (code) {
@@ -394,29 +461,39 @@ fun VideoPlayerScreen(
                         return@onPreviewKeyEvent true
                     }
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        scheduleSeekBy(10_000L)
+                        scheduleSeekBy(stepMs, openFullControls = showControls)
                         return@onPreviewKeyEvent true
                     }
                     KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        scheduleSeekBy(-10_000L)
+                        scheduleSeekBy(-stepMs, openFullControls = showControls)
                         return@onPreviewKeyEvent true
                     }
                     KeyEvent.KEYCODE_MENU -> {
                         activeSheet = if (activeSheet == PlayerSheet.NONE) PlayerSheet.AUDIO_TRACKS else PlayerSheet.NONE
+                        showSeekBarOnly = false
                         showControls = true
                         return@onPreviewKeyEvent true
                     }
                 }
 
-                // When OSD is hidden, D-pad shortcuts control playback directly (Netflix style)
+                // When interactive OSD is hidden, D-pad Left/Right scrubs purely via non-focusable HUD
+                // so holding Right/Left NEVER opens the button bar or shifts focus onto buttons.
                 if (!showControls && activeSheet == PlayerSheet.NONE) {
                     when (code) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            scheduleSeekBy(-10_000L)
+                            scheduleSeekBy(
+                                deltaMs = -stepMs,
+                                openFullControls = false,
+                                commitDelayMs = if (repeat > 0) 260L else 420L
+                            )
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            scheduleSeekBy(10_000L)
+                            scheduleSeekBy(
+                                deltaMs = stepMs,
+                                openFullControls = false,
+                                commitDelayMs = if (repeat > 0) 260L else 420L
+                            )
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -463,7 +540,7 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Fast-forward / Rewind accumulation pill (e.g., "+30s" / "-20s")
+        // Fast-forward / Rewind accumulation pill (e.g., "+30s", "+1m 20s", "-20s")
         AnimatedVisibility(
             visible = pendingSeekDeltaMs != 0L,
             enter = fadeIn(),
@@ -471,10 +548,18 @@ fun VideoPlayerScreen(
             modifier = Modifier.align(Alignment.Center)
         ) {
             val deltaSec = pendingSeekDeltaMs / 1000L
-            val label = if (deltaSec > 0) "+${deltaSec}s" else "${deltaSec}s"
+            val absSec = kotlin.math.abs(deltaSec)
+            val sign = if (deltaSec >= 0) "+" else "-"
+            val label = if (absSec >= 60L) {
+                val mins = absSec / 60L
+                val secs = absSec % 60L
+                if (secs > 0L) "${sign}${mins}m ${secs}s" else "${sign}${mins}m"
+            } else {
+                "${sign}${absSec}s"
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .background(Color(0xCC141414), RoundedCornerShape(32.dp))
                     .padding(horizontal = 28.dp, vertical = 14.dp)
@@ -491,6 +576,74 @@ fun VideoPlayerScreen(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+
+        // Non-focusable seek-only bottom progress HUD shown while scrubbing with D-pad Left/Right
+        AnimatedVisibility(
+            visible = showSeekBarOnly && !showControls && errorMessage == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomStart)
+        ) {
+            val progress = if (durationMs > 0L) {
+                (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            val buffered = if (durationMs > 0L) {
+                (bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0xB8000000), Color(0xE6000000))
+                        )
+                    )
+                    .padding(horizontal = 42.dp, vertical = 26.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = MediaFormatters.formatDuration(currentPositionMs),
+                        color = NetflixColors.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFF444444))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(buffered)
+                                .fillMaxHeight()
+                                .background(Color(0xFF777777))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .fillMaxHeight()
+                                .background(NetflixColors.Red)
+                        )
+                    }
+
+                    Text(
+                        text = MediaFormatters.formatDuration(durationMs),
+                        color = NetflixColors.TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
             }
         }
 
@@ -678,7 +831,7 @@ fun VideoPlayerScreen(
                             NetflixTransportIconButton(
                                 icon = Icons.Default.FastRewind,
                                 contentDescription = "快退 10 秒",
-                                onClick = { scheduleSeekBy(-10_000L) }
+                                onClick = { scheduleSeekBy(-10_000L, openFullControls = true) }
                             )
 
                             NetflixTransportIconButton(
@@ -695,7 +848,7 @@ fun VideoPlayerScreen(
                             NetflixTransportIconButton(
                                 icon = Icons.Default.FastForward,
                                 contentDescription = "快进 10 秒",
-                                onClick = { scheduleSeekBy(10_000L) }
+                                onClick = { scheduleSeekBy(10_000L, openFullControls = true) }
                             )
 
                             if (currentIndex + 1 < playlist.size) {

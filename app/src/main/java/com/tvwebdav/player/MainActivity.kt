@@ -1,20 +1,30 @@
 package com.tvwebdav.player
 
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -29,6 +39,7 @@ import com.tvwebdav.player.ui.server.ServerViewModel
 import com.tvwebdav.player.ui.theme.NetflixColors
 import com.tvwebdav.player.ui.theme.WebFlixTvTheme
 import com.tvwebdav.player.ui.viewer.ImageViewerScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private sealed interface AppRoute {
@@ -62,10 +73,31 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun WebFlixTvAppHost(container: AppContainer) {
+    val context = LocalContext.current
     val serverViewModel: ServerViewModel = viewModel(factory = ServerViewModel.Factory(container))
     val browserViewModel: BrowserViewModel = viewModel(factory = BrowserViewModel.Factory(container))
 
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Loading) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    var showExitHint by remember { mutableStateOf(false) }
+
+    // Double-back to exit at top-level screens (Browser root or Server selector)
+    BackHandler(enabled = route is AppRoute.Servers || route is AppRoute.Browser) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs <= 2_000L) {
+            (context as? Activity)?.finish()
+        } else {
+            lastBackPressMs = now
+            showExitHint = true
+        }
+    }
+
+    LaunchedEffect(showExitHint, lastBackPressMs) {
+        if (showExitHint) {
+            delay(2_000)
+            showExitHint = false
+        }
+    }
 
     // Auto-enter the last connected WebDAV server on launch off the main thread
     LaunchedEffect(Unit) {
@@ -171,6 +203,27 @@ private fun WebFlixTvAppHost(container: AppContainer) {
                         }
                         route = AppRoute.Browser(current.server)
                     }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showExitHint,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 42.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xE6222222), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                androidx.tv.material3.Text(
+                    text = "再按一次返回键退出应用",
+                    color = NetflixColors.White,
+                    fontSize = 15.sp
                 )
             }
         }
