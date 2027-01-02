@@ -1,4 +1,4 @@
-name: Build Android TV Debug APK
+name: Build WebFlix TV & Mobile APKs
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    name: Test & Assemble Debug APK
+    name: Test Core & Assemble TV + Mobile APKs
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,37 +27,45 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run unit tests & build Debug APK
+      - name: Run unit tests & build TV + Mobile Debug APKs
         run: |
           set -o pipefail
           yes | "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          if ! gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee build.log; then
-            SUMMARY=$(awk '/^e: / || /What went wrong:/,/^$/' build.log | head -n 40 | sed ':a;N;$!ba;s/\n/%0A/g')
+          if ! gradle :core:testDebugUnitTest :app:assembleDebug :mobile:assembleDebug --no-daemon 2>&1 | tee build.log; then
+            SUMMARY=$(awk '/^e: / || /What went wrong:/,/^$/' build.log | head -n 50 | sed ':a;N;$!ba;s/\n/%0A/g')
             if [ -z "$SUMMARY" ]; then
-              SUMMARY=$(tail -n 30 build.log | sed ':a;N;$!ba;s/\n/%0A/g')
+              SUMMARY=$(tail -n 40 build.log | sed ':a;N;$!ba;s/\n/%0A/g')
             fi
             echo "::error::${SUMMARY}"
             exit 1
           fi
 
-      - name: Upload Debug APK artifact
+      - name: Upload TV Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: WebFlixTV-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Publish direct APK to GitHub Release (latest)
+      - name: Upload Mobile Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebFlixMobile-debug-apk
+          path: mobile/build/outputs/apk/debug/mobile-debug.apk
+          if-no-files-found: error
+
+      - name: Publish direct TV & Mobile APKs to GitHub Release (latest)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk WebFlixTV-debug.apk
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk WebFlixMobile-debug.apk
           SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，直接点击下方 **WebFlixTV-debug.apk** 即可下载安装（无需解压）。"
+          NOTES="自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，直接点击下方对应设备的 `.apk` 下载安装（无需解压）：\n- **WebFlixTV-debug.apk**：Android TV 电视端\n- **WebFlixMobile-debug.apk**：Android 手机端（浅色 Material 3 + 后台听音 + 睡眠定时）"
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest WebFlixTV-debug.apk --clobber
-            gh release edit latest --title "WebFlix TV Latest (${SHORT_SHA})" --notes "$NOTES" --target "${GITHUB_SHA}"
+            gh release upload latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --clobber
+            gh release edit latest --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes "$(printf '%b' "$NOTES")" --target "${GITHUB_SHA}"
           else
-            gh release create latest WebFlixTV-debug.apk --title "WebFlix TV Latest (${SHORT_SHA})" --notes "$NOTES" --target "${GITHUB_SHA}"
+            gh release create latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes "$(printf '%b' "$NOTES")" --target "${GITHUB_SHA}"
           fi

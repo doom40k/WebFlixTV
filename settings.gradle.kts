@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "WebFlixTV"
-include(":app")
+rootProject.name = "WebFlix"
+include(":core", ":app", ":mobile")

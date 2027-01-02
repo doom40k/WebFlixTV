@@ -114,13 +114,13 @@ class ServerViewModel(
         }
     )
 
-    fun openAddServer() {
+    fun openAddServer(enableLanInput: Boolean = true) {
         _formState.value = ServerFormState()
         _showEditor.value = true
-        startLanInputServer()
+        if (enableLanInput) startLanInputServer()
     }
 
-    fun openEditServer(server: WebDavServer) {
+    fun openEditServer(server: WebDavServer, enableLanInput: Boolean = true) {
         _formState.value = ServerFormState(
             editingId = server.id,
             name = server.name,
@@ -130,7 +130,7 @@ class ServerViewModel(
             trustSelfSignedCert = server.trustSelfSignedCert
         )
         _showEditor.value = true
-        startLanInputServer()
+        if (enableLanInput) startLanInputServer()
     }
 
     fun closeEditor() {
