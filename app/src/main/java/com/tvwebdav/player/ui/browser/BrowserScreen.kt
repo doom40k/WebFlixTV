@@ -124,7 +124,7 @@ fun BrowserScreen(
         if (isScrolling) {
             allowNetworkThumbs = false
         } else {
-            delay(110)
+            delay(180)
             allowNetworkThumbs = true
         }
     }
@@ -501,9 +501,8 @@ private fun HeroPreviewBanner(
                     server = server,
                     url = backdropItem.fullUrl,
                     lastModifiedMillis = backdropItem.lastModifiedMillis,
-                    isThumbnail = true,
-                    targetWidthPx = 480,
-                    targetHeightPx = 270
+                    sizeBytes = backdropItem.sizeBytes,
+                    isThumbnail = true
                 ),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -729,6 +728,13 @@ private fun MediaPosterCard(
         Box(modifier = Modifier.fillMaxSize()) {
             when (item.type) {
                 MediaType.IMAGE -> {
+                    // Latch load permission once settled so fast-scrolled offscreen rows skip network
+                    // requests without flickering already-loaded thumbnails during normal D-pad navigation.
+                    var thumbLoadAllowed by remember(item.path) { mutableStateOf(allowNetworkThumbs) }
+                    LaunchedEffect(allowNetworkThumbs) {
+                        if (allowNetworkThumbs) thumbLoadAllowed = true
+                    }
+
                     // Background placeholder so fast scroll stays visually smooth
                     Box(
                         modifier = Modifier
@@ -743,15 +749,14 @@ private fun MediaPosterCard(
                             modifier = Modifier.size(36.dp)
                         )
                     }
-                    if (allowNetworkThumbs) {
+                    if (thumbLoadAllowed) {
                         AsyncImage(
                             model = WebDavImageModel(
                                 server = server,
                                 url = item.fullUrl,
                                 lastModifiedMillis = item.lastModifiedMillis,
-                                isThumbnail = true,
-                                targetWidthPx = 360,
-                                targetHeightPx = 202
+                                sizeBytes = item.sizeBytes,
+                                isThumbnail = true
                             ),
                             contentDescription = item.name,
                             contentScale = ContentScale.Crop,
@@ -962,21 +967,24 @@ private fun MediaListRow(
             ) {
                 when (item.type) {
                     MediaType.IMAGE -> {
+                        var thumbLoadAllowed by remember(item.path) { mutableStateOf(allowNetworkThumbs) }
+                        LaunchedEffect(allowNetworkThumbs) {
+                            if (allowNetworkThumbs) thumbLoadAllowed = true
+                        }
                         Icon(
                             imageVector = Icons.Default.Image,
                             contentDescription = null,
                             tint = Color(0xFF454545),
                             modifier = Modifier.size(22.dp)
                         )
-                        if (allowNetworkThumbs) {
+                        if (thumbLoadAllowed) {
                             AsyncImage(
                                 model = WebDavImageModel(
                                     server = server,
                                     url = item.fullUrl,
                                     lastModifiedMillis = item.lastModifiedMillis,
-                                    isThumbnail = true,
-                                    targetWidthPx = 192,
-                                    targetHeightPx = 108
+                                    sizeBytes = item.sizeBytes,
+                                    isThumbnail = true
                                 ),
                                 contentDescription = item.name,
                                 contentScale = ContentScale.Crop,

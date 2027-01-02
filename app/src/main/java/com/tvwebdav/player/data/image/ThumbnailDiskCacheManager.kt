@@ -7,25 +7,35 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Strongly-typed Coil model carrying server credentials context and decoding policy.
+ * Strongly-typed Coil model carrying server credentials context, file size hint, and decoding policy.
+ * Card, List, and Hero thumbnails all share [STANDARD_THUMB_WIDTH] x [STANDARD_THUMB_HEIGHT]
+ * so a 30MB photo is never downloaded or decoded more than once across views.
  */
 data class WebDavImageModel(
     val server: WebDavServer,
     val url: String,
     val lastModifiedMillis: Long,
     val isThumbnail: Boolean,
-    val targetWidthPx: Int = if (isThumbnail) 360 else 1920,
-    val targetHeightPx: Int = if (isThumbnail) 202 else 1080
+    val sizeBytes: Long = 0L,
+    val targetWidthPx: Int = if (isThumbnail) STANDARD_THUMB_WIDTH else FULL_MAX_WIDTH,
+    val targetHeightPx: Int = if (isThumbnail) STANDARD_THUMB_HEIGHT else FULL_MAX_HEIGHT
 ) {
     fun cacheKey(): String {
         val mode = if (isThumbnail) "thumb" else "full"
         return "${server.id}|$mode|${targetWidthPx}x${targetHeightPx}|$lastModifiedMillis|$url"
     }
+
+    companion object {
+        const val STANDARD_THUMB_WIDTH = 360
+        const val STANDARD_THUMB_HEIGHT = 202
+        const val FULL_MAX_WIDTH = 1920
+        const val FULL_MAX_HEIGHT = 1080
+    }
 }
 
 /**
  * Manages compact downsampled JPEG thumbnails on disk (20-40KB each) so browsing
- * thousands of 10MB+ WebDAV originals uses minimal TV flash storage and zero redundant downloads.
+ * thousands of 20-40MB WebDAV originals uses minimal TV flash storage and zero redundant downloads.
  */
 class ThumbnailDiskCacheManager(
     cacheDir: File,
@@ -33,8 +43,18 @@ class ThumbnailDiskCacheManager(
 ) {
     private val rootDir = File(cacheDir, "tv_thumbs").apply { mkdirs() }
     private val trimLock = ReentrantLock()
+
     @Volatile
     private var writesSinceLastTrim = 0
+
+    init {
+        // Clean up any stale temporary download files left behind by prior process termination
+        runCatching {
+            cacheDir.listFiles { file ->
+                file.isFile && file.name.startsWith("webdav_img_") && file.name.endsWith(".tmp")
+            }?.forEach { it.delete() }
+        }
+    }
 
     fun getFile(cacheKey: String): File {
         return File(rootDir, "${sha256(cacheKey)}.jpg")

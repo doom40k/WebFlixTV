@@ -67,7 +67,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Memory-safe full-screen TV photo viewer:
- * - HorizontalPager with beyondViewportPageCount = 1 keeps at most 3 screen-sized images in memory.
+ * - HorizontalPager with beyondViewportPageCount = 0 loads only the active photo on demand
+ *   so 20-40MB adjacent photos never compete for bandwidth or triple RAM usage.
  * - Caps decoded resolution to 1920x1080 regardless of 50MP+ source photos.
  * - Supports D-pad left/right browsing, slideshow mode, and reports the final viewed item
  *   back to the browser so parent folder focus jumps directly to the last photo viewed.
@@ -177,7 +178,7 @@ fun ImageViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             key = { index -> images[index].path },
             modifier = Modifier.fillMaxSize()
         ) { page ->
@@ -191,14 +192,27 @@ fun ImageViewerScreen(
                         server = server,
                         url = item.fullUrl,
                         lastModifiedMillis = item.lastModifiedMillis,
+                        sizeBytes = item.sizeBytes,
                         isThumbnail = false,
-                        targetWidthPx = 1920,
-                        targetHeightPx = 1080
+                        targetWidthPx = WebDavImageModel.FULL_MAX_WIDTH,
+                        targetHeightPx = WebDavImageModel.FULL_MAX_HEIGHT
                     ),
                     contentDescription = item.name,
                     contentScale = ContentScale.Fit,
                     loading = {
-                        CircularProgressIndicator(color = NetflixColors.Red)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(color = NetflixColors.Red)
+                            if (item.sizeBytes > 5L * 1024L * 1024L) {
+                                Text(
+                                    text = "正在加载原图 (${MediaFormatters.formatFileSize(item.sizeBytes)})...",
+                                    color = NetflixColors.TextSecondary,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
                     },
                     error = {
                         Text(
