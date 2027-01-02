@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -63,6 +64,7 @@ import kotlinx.coroutines.delay
  * - beyondViewportPageCount = 0 prevents 20-40MB adjacent photos from competing or causing OOM.
  * - Supports pinch-to-zoom (1x-4x), drag panning while zoomed, double-tap zoom toggle, and slideshow.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MobileImageViewerScreen(
     server: WebDavServer,

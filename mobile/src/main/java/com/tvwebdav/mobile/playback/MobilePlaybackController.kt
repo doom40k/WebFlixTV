@@ -303,7 +303,7 @@ class MobilePlaybackController(
         resumeSeekJob?.cancel()
         resumeSeekJob = scope.launch {
             val savedPos = withContext(Dispatchers.IO) {
-                val history = container.watchHistoryDao.get(server.id, selectedVideo.path)
+                val history = container.watchHistoryDao.getProgress(server.id, selectedVideo.path)
                 if (history != null && history.durationMs > 0L) {
                     val remaining = history.durationMs - history.positionMs
                     val fraction = history.positionMs.toFloat() / history.durationMs.toFloat()

@@ -167,11 +167,10 @@ fun MobileServerScreen(
                     MobileServerCard(
                         server = server,
                         onConnect = {
-                            viewModel.markServerConnected(server)
-                            onServerConnected(server)
+                            viewModel.selectServer(server, onServerConnected)
                         },
                         onEdit = { viewModel.openEditServer(server, enableLanInput = false) },
-                        onDelete = { viewModel.deleteServer(server.id) }
+                        onDelete = { viewModel.deleteServer(server) }
                     )
                 }
             }
