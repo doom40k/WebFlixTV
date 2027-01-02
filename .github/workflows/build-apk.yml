@@ -62,10 +62,14 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk WebFlixTV-debug.apk
           cp mobile/build/outputs/apk/debug/mobile-debug.apk WebFlixMobile-debug.apk
           SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，直接点击下方对应设备的 `.apk` 下载安装（无需解压）：\n- **WebFlixTV-debug.apk**：Android TV 电视端\n- **WebFlixMobile-debug.apk**：Android 手机端（浅色 Material 3 + 后台听音 + 睡眠定时）"
+          cat <<EOF > release_notes.md
+          自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，直接点击下方对应设备的 APK 下载安装（无需解压）：
+          - **WebFlixTV-debug.apk**：Android TV 电视端
+          - **WebFlixMobile-debug.apk**：Android 手机端（浅色 Material 3 + 后台听音 + 睡眠定时）
+          EOF
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --clobber
-            gh release edit latest --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes "$(printf '%b' "$NOTES")" --target "${GITHUB_SHA}"
+            gh release edit latest --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           else
-            gh release create latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes "$(printf '%b' "$NOTES")" --target "${GITHUB_SHA}"
+            gh release create latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           fi
