@@ -20,13 +20,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
@@ -68,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
@@ -283,6 +287,12 @@ fun VideoPlayerScreen(
         }
     }
 
+    fun refreshTracksFromPlayer(tracks: Tracks = exoPlayer.currentTracks) {
+        audioTracks = extractTracks(tracks, C.TRACK_TYPE_AUDIO)
+        subtitleTracks = extractTracks(tracks, C.TRACK_TYPE_TEXT)
+        subtitlesDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+    }
+
     // Observe ExoPlayer playback state & embedded tracks
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -299,6 +309,7 @@ fun VideoPlayerScreen(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    refreshTracksFromPlayer()
                 } else if (playbackState == Player.STATE_ENDED) {
                     persistCurrentProgress(currentVideo, exoPlayer.duration, exoPlayer.duration)
                     if (currentIndex + 1 < playlist.size) {
@@ -310,9 +321,7 @@ fun VideoPlayerScreen(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                audioTracks = extractTracks(tracks, C.TRACK_TYPE_AUDIO)
-                subtitleTracks = extractTracks(tracks, C.TRACK_TYPE_TEXT)
-                subtitlesDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                refreshTracksFromPlayer(tracks)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -869,6 +878,7 @@ fun VideoPlayerScreen(
                                 label = "音轨 (${audioTracks.size})",
                                 isPrimary = activeSheet == PlayerSheet.AUDIO_TRACKS,
                                 onClick = {
+                                    refreshTracksFromPlayer()
                                     activeSheet = if (activeSheet == PlayerSheet.AUDIO_TRACKS) {
                                         PlayerSheet.NONE
                                     } else {
@@ -883,6 +893,7 @@ fun VideoPlayerScreen(
                                 label = if (subtitlesDisabled) "字幕 (关)" else "字幕 (${subtitleTracks.size})",
                                 isPrimary = activeSheet == PlayerSheet.SUBTITLE_TRACKS,
                                 onClick = {
+                                    refreshTracksFromPlayer()
                                     activeSheet = if (activeSheet == PlayerSheet.SUBTITLE_TRACKS) {
                                         PlayerSheet.NONE
                                     } else {
@@ -922,74 +933,102 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Right-side Drawer Sheet for Embedded Audio Tracks, Embedded Subtitles, and Playback Speed
-        AnimatedVisibility(
-            visible = activeSheet != PlayerSheet.NONE,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 36.dp)
-        ) {
-            when (activeSheet) {
-                PlayerSheet.AUDIO_TRACKS -> TrackSelectionSheet(
-                    title = "切换内嵌音轨",
-                    emptyText = "当前视频未检测到可选内嵌音轨",
-                    options = audioTracks,
-                    showDisableOption = false,
-                    isDisabledSelected = false,
-                    onDisableClick = {},
-                    onSelect = { option ->
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                            .setOverrideForType(
-                                TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex)
-                            )
-                            .build()
-                        activeSheet = PlayerSheet.NONE
-                        triggerControlsVisible()
+        // Native modal Dialog for Embedded Audio Tracks, Embedded Subtitles, and Speed
+        // Guarantees D-pad focus is strictly trapped inside the selection menu and never stuck on bottom buttons.
+        if (activeSheet != PlayerSheet.NONE) {
+            Dialog(
+                onDismissRequest = {
+                    activeSheet = PlayerSheet.NONE
+                    triggerControlsVisible()
+                },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(end = 42.dp, top = 28.dp, bottom = 28.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    when (activeSheet) {
+                        PlayerSheet.AUDIO_TRACKS -> TrackSelectionSheet(
+                            title = "切换内嵌音轨",
+                            emptyText = "当前视频未检测到内嵌音轨",
+                            options = audioTracks,
+                            showDisableOption = false,
+                            isDisabledSelected = false,
+                            onDisableClick = {},
+                            onClose = {
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            },
+                            onSelect = { option ->
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .setOverrideForType(
+                                        TrackSelectionOverride(
+                                            option.group.mediaTrackGroup,
+                                            listOf(option.trackIndex)
+                                        )
+                                    )
+                                    .build()
+                                refreshTracksFromPlayer()
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            }
+                        )
+                        PlayerSheet.SUBTITLE_TRACKS -> TrackSelectionSheet(
+                            title = "切换内嵌字幕",
+                            emptyText = "当前视频无内嵌字幕轨道",
+                            options = subtitleTracks,
+                            showDisableOption = true,
+                            isDisabledSelected = subtitlesDisabled,
+                            onDisableClick = {
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                    .build()
+                                subtitlesDisabled = true
+                                refreshTracksFromPlayer()
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            },
+                            onClose = {
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            },
+                            onSelect = { option ->
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setOverrideForType(
+                                        TrackSelectionOverride(
+                                            option.group.mediaTrackGroup,
+                                            listOf(option.trackIndex)
+                                        )
+                                    )
+                                    .build()
+                                subtitlesDisabled = false
+                                refreshTracksFromPlayer()
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            }
+                        )
+                        PlayerSheet.SPEED -> SpeedSelectionSheet(
+                            currentSpeed = playbackSpeed,
+                            onSelectSpeed = { speed ->
+                                playbackSpeed = speed
+                                exoPlayer.playbackParameters = PlaybackParameters(speed)
+                                activeSheet = PlayerSheet.NONE
+                                triggerControlsVisible()
+                            }
+                        )
+                        PlayerSheet.NONE -> Unit
                     }
-                )
-                PlayerSheet.SUBTITLE_TRACKS -> TrackSelectionSheet(
-                    title = "切换内嵌字幕",
-                    emptyText = "当前视频无内嵌字幕轨道",
-                    options = subtitleTracks,
-                    showDisableOption = true,
-                    isDisabledSelected = subtitlesDisabled,
-                    onDisableClick = {
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                            .build()
-                        subtitlesDisabled = true
-                        activeSheet = PlayerSheet.NONE
-                        triggerControlsVisible()
-                    },
-                    onSelect = { option ->
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                            .setOverrideForType(
-                                TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex)
-                            )
-                            .build()
-                        subtitlesDisabled = false
-                        activeSheet = PlayerSheet.NONE
-                        triggerControlsVisible()
-                    }
-                )
-                PlayerSheet.SPEED -> SpeedSelectionSheet(
-                    currentSpeed = playbackSpeed,
-                    onSelectSpeed = { speed ->
-                        playbackSpeed = speed
-                        exoPlayer.playbackParameters = PlaybackParameters(speed)
-                        activeSheet = PlayerSheet.NONE
-                        triggerControlsVisible()
-                    }
-                )
-                PlayerSheet.NONE -> Unit
+                }
             }
         }
     }
@@ -1077,19 +1116,22 @@ private fun TrackSelectionSheet(
     showDisableOption: Boolean,
     isDisabledSelected: Boolean,
     onDisableClick: () -> Unit,
+    onClose: () -> Unit,
     onSelect: (EmbeddedTrackOption) -> Unit
 ) {
-    val firstFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(title) {
-        delay(40)
-        runCatching { firstFocusRequester.requestFocus() }
+    val initialFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(title, options.size) {
+        delay(60)
+        runCatching { initialFocusRequester.requestFocus() }
     }
+
+    val selectedIndex = options.indexOfFirst { it.isSelected && !isDisabledSelected }
 
     Column(
         modifier = Modifier
-            .width(340.dp)
-            .background(Color(0xEE181818), RoundedCornerShape(12.dp))
-            .padding(20.dp),
+            .width(360.dp)
+            .background(Color(0xF2181818), RoundedCornerShape(14.dp))
+            .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -1101,29 +1143,43 @@ private fun TrackSelectionSheet(
 
         if (options.isEmpty() && !showDisableOption) {
             Text(text = emptyText, color = NetflixColors.TextSecondary, fontSize = 14.sp)
+            SheetOptionRow(
+                title = "返回",
+                subtitle = "",
+                selected = false,
+                modifier = Modifier.focusRequester(initialFocusRequester),
+                onClick = onClose
+            )
         } else {
-            LazyColumn(
+            Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height((minOf(options.size + if (showDisableOption) 1 else 0, 6) * 56).dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
             ) {
                 if (showDisableOption) {
-                    item(key = "disable_subtitles") {
-                        SheetOptionRow(
-                            title = "关闭字幕",
-                            subtitle = "不显示内嵌字幕",
-                            selected = isDisabledSelected,
-                            modifier = Modifier.focusRequester(firstFocusRequester),
-                            onClick = onDisableClick
-                        )
-                    }
+                    val focusDisable = isDisabledSelected || options.isEmpty() || selectedIndex < 0
+                    SheetOptionRow(
+                        title = "关闭字幕",
+                        subtitle = "不显示内嵌字幕",
+                        selected = isDisabledSelected,
+                        modifier = if (focusDisable) Modifier.focusRequester(initialFocusRequester) else Modifier,
+                        onClick = onDisableClick
+                    )
                 }
-                items(options, key = { it.id }) { option ->
-                    val isFirstItem = !showDisableOption && options.firstOrNull()?.id == option.id
+                options.forEachIndexed { idx, option ->
+                    val shouldFocus = if (selectedIndex >= 0) {
+                        idx == selectedIndex
+                    } else {
+                        !showDisableOption && idx == 0
+                    }
                     SheetOptionRow(
                         title = option.label,
                         subtitle = option.detail,
                         selected = option.isSelected && !isDisabledSelected,
-                        modifier = if (isFirstItem) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                        modifier = if (shouldFocus) Modifier.focusRequester(initialFocusRequester) else Modifier,
                         onClick = { onSelect(option) }
                     )
                 }
@@ -1242,12 +1298,16 @@ private fun buildTvExoPlayer(
     server: WebDavServer
 ): ExoPlayer {
     val renderersFactory = DefaultRenderersFactory(context).apply {
-        setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        // Asynchronous MediaCodec queueing boosts throughput and minimizes frame drops on 4K TVs
+        // media3-ffmpeg-decoder only provides FfmpegAudioRenderer (no video renderer):
+        // - 2160p x265 10-bit video stays 100% hardware-decoded via MediaCodec
+        // - AC-3 5.1, E-AC-3, DTS, TrueHD, FLAC audio decode cleanly via FFmpeg to PCM
+        //   even on Android TVs lacking Dolby hardware licenses or stereo-only AudioTracks.
+        setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        setEnableDecoderFallback(true)
         forceEnableMediaCodecAsynchronousQueueing()
     }
 
-    // Bounded 64MB memory buffer protects 1GB-2GB TV boxes from OOM on high-bitrate MKV streams
+    // Bounded 64MB memory buffer protects 1GB-2GB TV boxes from OOM on high-bitrate 4K streams
     val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
             /* minBufferMs = */ 15_000,
@@ -1263,11 +1323,24 @@ private fun buildTvExoPlayer(
     val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
+    val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+
     return ExoPlayer.Builder(context, renderersFactory)
         .setLoadControl(loadControl)
         .setMediaSourceFactory(mediaSourceFactory)
+        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+        .setHandleAudioBecomingNoisy(true)
         .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         .build()
+        .apply {
+            trackSelectionParameters = trackSelectionParameters
+                .buildUpon()
+                .setExceedAudioConstraintsIfNecessary(true)
+                .build()
+        }
 }
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
@@ -1277,11 +1350,9 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<EmbeddedTrackOpt
     for ((groupIdx, group) in tracks.groups.withIndex()) {
         if (group.type != trackType) continue
         for (i in 0 until group.length) {
-            if (!group.isTrackSupported(i)) continue
             val format = group.getTrackFormat(i)
-            val langName = format.language
-                ?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
-                ?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.CHINESE).ifBlank { it } }
+            val supported = group.isTrackSupported(i)
+            val langName = resolveLanguageDisplayName(format.language)
             val title = buildString {
                 if (!format.label.isNullOrBlank()) {
                     append(format.label)
@@ -1309,6 +1380,7 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<EmbeddedTrackOpt
                 val codec = format.sampleMimeType?.substringAfterLast('/')?.uppercase(Locale.US)
                 if (!codec.isNullOrBlank()) add(codec)
                 if (format.bitrate > 0) add("${format.bitrate / 1000} kbps")
+                if (!supported) add("设备不支持")
             }.joinToString(" · ")
 
             result += EmbeddedTrackOption(
@@ -1323,4 +1395,23 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<EmbeddedTrackOpt
         }
     }
     return result
+}
+
+private fun resolveLanguageDisplayName(rawLang: String?): String? {
+    val code = rawLang?.trim()?.lowercase(Locale.US) ?: return null
+    if (code.isBlank() || code == C.LANGUAGE_UNDETERMINED || code == "und") return null
+    return when (code) {
+        "zh", "chi", "zho", "cmn" -> "中文"
+        "zh-cn", "zh-hans", "zh-sg", "chs", "sc" -> "简体中文"
+        "zh-tw", "zh-hk", "zh-hant", "cht", "tc" -> "繁体中文"
+        "yue" -> "粤语"
+        "en", "eng" -> "英语"
+        "ja", "jpn" -> "日语"
+        "ko", "kor" -> "韩语"
+        "fr", "fre", "fra" -> "法语"
+        "de", "ger", "deu" -> "德语"
+        "es", "spa" -> "西班牙语"
+        "ru", "rus" -> "俄语"
+        else -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.CHINESE).ifBlank { code }
+    }
 }
