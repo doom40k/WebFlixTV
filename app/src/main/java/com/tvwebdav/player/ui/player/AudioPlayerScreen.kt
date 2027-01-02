@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -198,7 +199,6 @@ fun AudioPlayerScreen(
     var playMode by remember { mutableStateOf(AudioPlayMode.REPEAT_ALL) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
     var isImmersiveMode by remember { mutableStateOf(false) }
-    var showImmersiveHint by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -310,12 +310,10 @@ fun AudioPlayerScreen(
 
     fun enterImmersiveMode() {
         isImmersiveMode = true
-        showImmersiveHint = true
     }
 
     fun exitImmersiveMode() {
         isImmersiveMode = false
-        showImmersiveHint = false
         interactionTick++
     }
 
@@ -343,14 +341,6 @@ fun AudioPlayerScreen(
             runCatching { immersiveFocusRequester.requestFocus() }
         } else {
             runCatching { playPauseFocusRequester.requestFocus() }
-        }
-    }
-
-    // Brief 3-second unobtrusive remote hint when entering Immersive Mode
-    LaunchedEffect(showImmersiveHint) {
-        if (showImmersiveHint) {
-            delay(3_200)
-            showImmersiveHint = false
         }
     }
 
@@ -704,28 +694,31 @@ fun AudioPlayerScreen(
                         .fillMaxWidth(0.76f)
                         .padding(vertical = 24.dp)
                 ) {
-                    // Centered Large Floating Album Cover with Luminous Accent Halo
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(376.dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            primaryAccent.copy(alpha = 0.55f),
-                                            secondaryAccent.copy(alpha = 0.20f),
-                                            Color.Transparent
-                                        )
+                    // Centered Large Floating Album Cover with zero-layout-footprint Luminous Accent Halo
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.55f),
+                                        secondaryAccent.copy(alpha = 0.22f),
+                                        Color.Transparent
                                     ),
-                                    shape = CircleShape
-                                )
-                        )
+                                    center = center,
+                                    radius = size.maxDimension * 0.80f
+                                ),
+                                radius = size.maxDimension * 0.80f,
+                                center = center
+                            )
+                        }
+                    ) {
                         AlbumCoverCard(
                             coverBitmap = activeArtwork?.coverBitmap,
                             title = displayTitle,
                             isLossless = isLossless,
                             isBuffering = isBuffering,
-                            sizeDp = 304
+                            sizeDp = 264
                         )
                     }
 
@@ -735,7 +728,7 @@ fun AudioPlayerScreen(
                     Text(
                         text = displayTitle,
                         color = NetflixColors.White,
-                        fontSize = 31.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -770,7 +763,7 @@ fun AudioPlayerScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Whisper-thin centered ambient progress bar (no buttons, pure visual zen)
+                    // Whisper-thin centered ambient progress bar (clean visual zen — nothing below it)
                     Box(
                         modifier = Modifier
                             .width(340.dp)
@@ -787,48 +780,6 @@ fun AudioPlayerScreen(
                                         colors = listOf(Color(0xDDFFFFFF), primaryAccent)
                                     )
                                 )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val specTag = buildList {
-                        if (techSpecs.isHiRes) add("HI-RES")
-                        else if (isLossless) add("LOSSLESS")
-                        val fmt = techSpecs.codecLabel.ifBlank { currentAudio.extension.uppercase(Locale.US) }
-                        if (fmt.isNotBlank()) add(fmt)
-                        if (techSpecs.sampleRateLabel.isNotBlank()) add(techSpecs.sampleRateLabel)
-                        add("${MediaFormatters.formatDuration(currentPositionMs)} / ${MediaFormatters.formatDuration(durationMs)}")
-                    }.joinToString("  •  ")
-
-                    Text(
-                        text = specTag,
-                        color = Color(0xB8FFFFFF),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                // Subtle 3-second remote hint pill at bottom edge on entering Immersive Mode
-                AnimatedVisibility(
-                    visible = showImmersiveHint,
-                    enter = fadeIn(tween(300)),
-                    exit = fadeOut(tween(500)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 26.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0x6612141C), RoundedCornerShape(20.dp))
-                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 18.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "沉浸模式  •  左右切歌  •  确定暂停  •  上下/返回键显示操作栏",
-                            color = Color(0xE6FFFFFF),
-                            fontSize = 12.sp
                         )
                     }
                 }
@@ -925,26 +876,29 @@ fun AudioPlayerScreen(
                         .weight(1f)
                         .padding(vertical = 16.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(310.dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        colors = listOf(
-                                            primaryAccent.copy(alpha = 0.45f),
-                                            Color.Transparent
-                                        )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.45f),
+                                        Color.Transparent
                                     ),
-                                    shape = CircleShape
-                                )
-                        )
+                                    center = center,
+                                    radius = size.maxDimension * 0.72f
+                                ),
+                                radius = size.maxDimension * 0.72f,
+                                center = center
+                            )
+                        }
+                    ) {
                         AlbumCoverCard(
                             coverBitmap = activeArtwork?.coverBitmap,
                             title = displayTitle,
                             isLossless = isLossless,
                             isBuffering = isBuffering,
-                            sizeDp = 258
+                            sizeDp = 250
                         )
                     }
 
