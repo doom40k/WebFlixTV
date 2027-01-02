@@ -4,11 +4,18 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +23,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,22 +70,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,7 +156,9 @@ private data class AudioTechSpecs(
 private data class DecodedAudioArtwork(
     val trackPath: String,
     val coverBitmap: ImageBitmap,
-    val backdropBitmap: ImageBitmap
+    val backdropBitmap: ImageBitmap,
+    val primaryAccent: Color,
+    val secondaryAccent: Color
 )
 
 /**
@@ -149,8 +166,8 @@ private data class DecodedAudioArtwork(
  * - Pure HTTP Range streaming via Media3 + Jellyfin FFmpeg decoder (FLAC / WAV / ALAC / MP3 / AAC / OGG / OPUS).
  * - Dedicated low-RAM, fast-start LoadControl (1s start, 15-45s steady buffer, 24MB hard ceiling, 10s back-buffer)
  *   so 100MB-500MB Hi-Res lossless tracks start instantaneously and seek smoothly without RAM spikes.
- * - Extracts embedded cover art directly from Media3 stream metadata (zero extra network traffic) with
- *   cancellable 512KB Range fallback, rendering a silky full-screen blurred ambient background on all API 24+ TVs.
+ * - Vibrant frosted-glass full-screen embedded cover art backdrop with dynamic extracted accent aurora glow.
+ * - Supports centered Immersive Showcase Mode (hides controls & top bar, centers large album art with glow).
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -180,6 +197,9 @@ fun AudioPlayerScreen(
     var bufferedPositionMs by remember { mutableLongStateOf(0L) }
     var playMode by remember { mutableStateOf(AudioPlayMode.REPEAT_ALL) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
+    var isImmersiveMode by remember { mutableStateOf(false) }
+    var showImmersiveHint by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Embedded metadata & tech specs from stream
@@ -196,6 +216,28 @@ fun AudioPlayerScreen(
     var seekCommitJob by remember { mutableStateOf<Job?>(null) }
 
     val playPauseFocusRequester = remember { FocusRequester() }
+    val immersiveFocusRequester = remember { FocusRequester() }
+
+    // Gentle living ambient breathing motion on GPU (graphicsLayer only, zero recomposition)
+    val ambientTransition = rememberInfiniteTransition(label = "ambient_breathe")
+    val ambientScale by ambientTransition.animateFloat(
+        initialValue = 1.12f,
+        targetValue = 1.22f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14_000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "backdrop_scale"
+    )
+    val auraAlpha by ambientTransition.animateFloat(
+        initialValue = 0.24f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aura_alpha"
+    )
 
     // Keep TV screen awake while playing music with ambient cover art
     DisposableEffect(Unit) {
@@ -266,6 +308,17 @@ fun AudioPlayerScreen(
         }
     }
 
+    fun enterImmersiveMode() {
+        isImmersiveMode = true
+        showImmersiveHint = true
+    }
+
+    fun exitImmersiveMode() {
+        isImmersiveMode = false
+        showImmersiveHint = false
+        interactionTick++
+    }
+
     // Bind playlist to ExoPlayer once; ExoPlayer only opens HTTP streams for the active track
     LaunchedEffect(exoPlayer, playlist) {
         val exoItems = playlist.map { item ->
@@ -282,7 +335,34 @@ fun AudioPlayerScreen(
         runCatching { playPauseFocusRequester.requestFocus() }
     }
 
-    // Decode embedded artwork asynchronously into crisp cover + lightweight blurred ambient backdrop
+    // Manage focus cleanly when toggling between Standard and Immersive modes
+    LaunchedEffect(isImmersiveMode, showPlaylistDialog) {
+        if (showPlaylistDialog) return@LaunchedEffect
+        delay(70)
+        if (isImmersiveMode) {
+            runCatching { immersiveFocusRequester.requestFocus() }
+        } else {
+            runCatching { playPauseFocusRequester.requestFocus() }
+        }
+    }
+
+    // Brief 3-second unobtrusive remote hint when entering Immersive Mode
+    LaunchedEffect(showImmersiveHint) {
+        if (showImmersiveHint) {
+            delay(3_200)
+            showImmersiveHint = false
+        }
+    }
+
+    // Auto-enter Immersive Mode after 15 seconds of inactivity while playing
+    LaunchedEffect(isImmersiveMode, isPlaying, showPlaylistDialog, interactionTick) {
+        if (!isImmersiveMode && isPlaying && !showPlaylistDialog && errorMessage == null) {
+            delay(15_000)
+            enterImmersiveMode()
+        }
+    }
+
+    // Decode embedded artwork asynchronously into crisp cover + vibrant frosted backdrop + accent palette
     LaunchedEffect(currentAudio.path, rawArtworkBytes) {
         val bytes = rawArtworkBytes
         if (bytes != null && bytes.isNotEmpty()) {
@@ -359,6 +439,7 @@ fun AudioPlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
+                isImmersiveMode = false
                 errorMessage = "音频播放失败 (${error.errorCodeName})：${error.localizedMessage ?: "请检查网络或文件格式"}"
             }
         }
@@ -385,10 +466,10 @@ fun AudioPlayerScreen(
     }
 
     BackHandler {
-        if (showPlaylistDialog) {
-            showPlaylistDialog = false
-        } else {
-            onExit(currentAudio.path)
+        when {
+            showPlaylistDialog -> showPlaylistDialog = false
+            isImmersiveMode -> exitImmersiveMode()
+            else -> onExit(currentAudio.path)
         }
     }
 
@@ -400,14 +481,30 @@ fun AudioPlayerScreen(
     }.joinToString("  •  ").ifBlank { server.name }
 
     val isLossless = techSpecs.isLossless || currentAudio.isLosslessAudio
+    val primaryAccent = activeArtwork?.primaryAccent
+        ?: if (isLossless) Color(0xFFD98B2B) else Color(0xFFC22D6D)
+    val secondaryAccent = activeArtwork?.secondaryAccent
+        ?: if (isLossless) Color(0xFF7A3B12) else Color(0xFF3E268A)
+
+    val progressFraction = if (durationMs > 0L) {
+        (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val bufferedFraction = if (durationMs > 0L) {
+        (bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NetflixColors.Background)
+            .background(Color(0xFF0A0B0F))
             .onPreviewKeyEvent { keyEvent ->
                 if (showPlaylistDialog) return@onPreviewKeyEvent false
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                if (!isImmersiveMode) {
+                    interactionTick++
+                }
+
                 when (keyEvent.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
@@ -437,24 +534,42 @@ fun AudioPlayerScreen(
                         scheduleRelativeSeek(-10_000L)
                         true
                     }
+                    KeyEvent.KEYCODE_MENU -> {
+                        if (isImmersiveMode) exitImmersiveMode() else enterImmersiveMode()
+                        true
+                    }
                     else -> false
                 }
             }
     ) {
-        // Layer 1: Full-screen atmospheric embedded cover art background with smooth crossfade
+        // =========================================================================
+        // Layer 1: Luminous Frosted-Glass Full-Screen Cover Art Background
+        // =========================================================================
         Crossfade(
             targetState = activeArtwork?.backdropBitmap,
-            animationSpec = tween(durationMillis = 650),
-            label = "audio_cover_backdrop",
+            animationSpec = tween(durationMillis = 800),
+            label = "audio_frosted_backdrop",
             modifier = Modifier.fillMaxSize()
         ) { backdrop ->
             if (backdrop != null) {
+                val gpuBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.blur(18.dp)
+                } else {
+                    Modifier
+                }
                 Image(
                     bitmap = backdrop,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     filterQuality = FilterQuality.High,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val activeScale = if (isPlaying) ambientScale else 1.12f
+                            scaleX = activeScale
+                            scaleY = activeScale
+                        }
+                        .then(gpuBlurModifier)
                 )
             } else {
                 Box(
@@ -462,414 +577,632 @@ fun AudioPlayerScreen(
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                colors = if (isLossless) {
-                                    listOf(Color(0xFF3A240E), Color(0xFF1A120C), Color(0xFF0D0D0D))
-                                } else {
-                                    listOf(Color(0xFF3A1228), Color(0xFF1B0E17), Color(0xFF0D0D0D))
-                                }
+                                colors = listOf(
+                                    primaryAccent.copy(alpha = 0.52f),
+                                    secondaryAccent.copy(alpha = 0.36f),
+                                    Color(0xFF0A0B10)
+                                )
                             )
                         )
                 )
             }
         }
 
-        // Rich multi-layer dark vignette scrim so typography and controls remain crystal-clear
+        // Dual aurora light blooms derived from the album's own palette
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            primaryAccent.copy(alpha = if (isPlaying) auraAlpha else 0.22f),
+                            Color.Transparent
+                        ),
+                        center = Offset(320f, 240f),
+                        radius = 900f
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            secondaryAccent.copy(alpha = if (isPlaying) (auraAlpha * 0.85f) else 0.18f),
+                            Color.Transparent
+                        ),
+                        center = Offset(1620f, 820f),
+                        radius = 950f
+                    )
+                )
+        )
+
+        // Authentic translucent frosted-glass veil (preserves vivid cover colors while keeping text sharp!)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0x1CFFFFFF),
+                            Color(0x06FFFFFF),
+                            Color(0x18000000)
+                        )
+                    )
+                )
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x990A0A0A),
-                        0.45f to Color(0xB30E0E0E),
-                        1.0f to Color(0xEB0A0A0A)
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to Color(0x88000000),
-                        0.45f to Color(0x33000000),
-                        1.0f to Color(0xAA000000)
+                        0.0f to if (isImmersiveMode) Color(0x26080A10) else Color(0x42080A10),
+                        0.45f to if (isImmersiveMode) Color(0x38080A10) else Color(0x52080A10),
+                        1.0f to if (isImmersiveMode) Color(0x7A06070C) else Color(0xAE06070C)
                     )
                 )
         )
 
-        // Layer 2: Main Audiophile TV Layout
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 52.dp, vertical = 34.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+        // =========================================================================
+        // Layer 2A: Immersive Showcase Mode (Centered Large Cover + Hidden Controls)
+        // =========================================================================
+        AnimatedVisibility(
+            visible = isImmersiveMode,
+            enter = fadeIn(tween(420)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Top bar: brand & track counter + quality badge
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "WEBFLIX MUSIC",
-                        color = NetflixColors.Red,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.8.sp
-                    )
-                    Text(
-                        text = "•",
-                        color = Color(0x88FFFFFF),
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        text = "${currentIndex + 1} / ${playlist.size}",
-                        color = NetflixColors.TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                // Audio format & Hi-Res / Lossless pills
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (techSpecs.isHiRes) {
-                        QualityPill(
-                            text = "HI-RES",
-                            containerColor = Color(0xFFD9961E),
-                            contentColor = Color(0xFF141008)
-                        )
-                    } else if (isLossless) {
-                        QualityPill(
-                            text = "LOSSLESS",
-                            containerColor = Color(0xFF9C5E14),
-                            contentColor = NetflixColors.White
-                        )
-                    }
-                    val formatBadge = techSpecs.codecLabel.ifBlank { currentAudio.extension.uppercase(Locale.US) }
-                    if (formatBadge.isNotBlank()) {
-                        QualityPill(
-                            text = formatBadge,
-                            containerColor = Color(0x66FFFFFF),
-                            contentColor = NetflixColors.White
-                        )
-                    }
-                    if (currentAudio.sizeBytes > 0L) {
-                        Text(
-                            text = MediaFormatters.formatFileSize(currentAudio.sizeBytes),
-                            color = NetflixColors.TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            // Center stage: crisp Album Art Card (left) + Metadata & Specs (right)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(44.dp),
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 18.dp)
-            ) {
-                // Floating rounded square Album Art
-                Box(
-                    modifier = Modifier
-                        .size(256.dp)
-                        .shadow(24.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1C1C1C))
-                        .border(1.5.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Crossfade(
-                        targetState = activeArtwork?.coverBitmap,
-                        animationSpec = tween(durationMillis = 450),
-                        label = "audio_cover_card",
-                        modifier = Modifier.fillMaxSize()
-                    ) { cover ->
-                        if (cover != null) {
-                            Image(
-                                bitmap = cover,
-                                contentDescription = displayTitle,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = if (isLossless) {
-                                                listOf(Color(0xFF362511), Color(0xFF171310))
-                                            } else {
-                                                listOf(Color(0xFF2D162F), Color(0xFF151218))
-                                            }
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Album,
-                                    contentDescription = null,
-                                    tint = if (isLossless) Color(0xFFF2B649) else Color(0xFFD68AD2),
-                                    modifier = Modifier.size(96.dp)
-                                )
+                    .fillMaxSize()
+                    .focusRequester(immersiveFocusRequester)
+                    .focusable()
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (keyEvent.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_UP,
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                exitImmersiveMode()
+                                true
                             }
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER -> {
+                                if (exoPlayer.isPlaying) {
+                                    exoPlayer.pause()
+                                    exitImmersiveMode()
+                                } else {
+                                    exoPlayer.play()
+                                }
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                if (playlist.size > 1) {
+                                    exoPlayer.seekToPreviousMediaItem()
+                                } else {
+                                    scheduleRelativeSeek(-10_000L)
+                                }
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                if (playlist.size > 1) {
+                                    exoPlayer.seekToNextMediaItem()
+                                } else {
+                                    scheduleRelativeSeek(10_000L)
+                                }
+                                true
+                            }
+                            else -> false
                         }
-                    }
-
-                    if (isBuffering) {
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .padding(vertical = 24.dp)
+                ) {
+                    // Centered Large Floating Album Cover with Luminous Accent Halo
+                    Box(contentAlignment = Alignment.Center) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0x66000000)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = NetflixColors.Red,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(40.dp)
-                            )
-                        }
+                                .size(376.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            primaryAccent.copy(alpha = 0.55f),
+                                            secondaryAccent.copy(alpha = 0.20f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                )
+                        )
+                        AlbumCoverCard(
+                            coverBitmap = activeArtwork?.coverBitmap,
+                            title = displayTitle,
+                            isLossless = isLossless,
+                            isBuffering = isBuffering,
+                            sizeDp = 304
+                        )
                     }
-                }
 
-                // Right column: Song Title, Artist/Album, Live Audio Spec Strip, Error Banner
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.weight(1f)
-                ) {
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    // Centered Title with crisp contrast shadow
                     Text(
                         text = displayTitle,
                         color = NetflixColors.White,
-                        fontSize = 30.sp,
+                        fontSize = 31.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        lineHeight = 36.sp
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = Color(0xAA000000),
+                                offset = Offset(0f, 3f),
+                                blurRadius = 10f
+                            )
+                        )
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = displaySubtitle,
-                        color = Color(0xFFD0D0D0),
-                        fontSize = 17.sp,
+                        color = Color(0xFFE4E4E8),
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = Color(0x99000000),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 8f
+                            )
+                        )
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                    // Technical audio stream metadata row (sample rate, bit depth, channels, bitrate)
-                    val specItems = buildList {
-                        if (techSpecs.sampleRateLabel.isNotBlank()) add(techSpecs.sampleRateLabel)
-                        if (techSpecs.bitDepthLabel.isNotBlank()) add(techSpecs.bitDepthLabel)
-                        if (techSpecs.channelLabel.isNotBlank()) add(techSpecs.channelLabel)
-                        if (techSpecs.bitrateLabel.isNotBlank()) add(techSpecs.bitrateLabel)
-                    }
-                    if (specItems.isNotEmpty()) {
-                        Text(
-                            text = specItems.joinToString("  •  "),
-                            color = if (isLossless) Color(0xFFF2C66D) else NetflixColors.TextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    // Live seek jump indicator
-                    AnimatedVisibility(
-                        visible = pendingSeekDeltaMs != 0L,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        val sign = if (pendingSeekDeltaMs > 0) "+" else "-"
-                        val sec = kotlin.math.abs(pendingSeekDeltaMs) / 1000L
-                        Text(
-                            text = "跳转 ${sign}${sec}s → ${MediaFormatters.formatDuration(currentPositionMs)}",
-                            color = NetflixColors.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
-                    }
-
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            color = Color(0xFFFF6B6B),
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Bottom section: Timeline + TV Remote Control Row
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Progress timeline
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val progressFraction = if (durationMs > 0L) {
-                        (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-                    val bufferedFraction = if (durationMs > 0L) {
-                        (bufferedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-
+                    // Whisper-thin centered ambient progress bar (no buttons, pure visual zen)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0x44FFFFFF))
+                            .width(340.dp)
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0x38FFFFFF))
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(bufferedFraction)
-                                .fillMaxHeight()
-                                .background(Color(0x66FFFFFF))
-                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progressFraction)
                                 .fillMaxHeight()
-                                .background(NetflixColors.Red)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xDDFFFFFF), primaryAccent)
+                                    )
+                                )
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    val specTag = buildList {
+                        if (techSpecs.isHiRes) add("HI-RES")
+                        else if (isLossless) add("LOSSLESS")
+                        val fmt = techSpecs.codecLabel.ifBlank { currentAudio.extension.uppercase(Locale.US) }
+                        if (fmt.isNotBlank()) add(fmt)
+                        if (techSpecs.sampleRateLabel.isNotBlank()) add(techSpecs.sampleRateLabel)
+                        add("${MediaFormatters.formatDuration(currentPositionMs)} / ${MediaFormatters.formatDuration(durationMs)}")
+                    }.joinToString("  •  ")
+
+                    Text(
+                        text = specTag,
+                        color = Color(0xB8FFFFFF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                // Subtle 3-second remote hint pill at bottom edge on entering Immersive Mode
+                AnimatedVisibility(
+                    visible = showImmersiveHint,
+                    enter = fadeIn(tween(300)),
+                    exit = fadeOut(tween(500)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 26.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0x6612141C), RoundedCornerShape(20.dp))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 18.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            text = MediaFormatters.formatDuration(currentPositionMs),
-                            color = NetflixColors.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = MediaFormatters.formatDuration(durationMs),
-                            color = NetflixColors.TextSecondary,
-                            fontSize = 13.sp
+                            text = "沉浸模式  •  左右切歌  •  确定暂停  •  上下/返回键显示操作栏",
+                            color = Color(0xE6FFFFFF),
+                            fontSize = 12.sp
                         )
                     }
                 }
+            }
+        }
 
-                // Centered D-pad Control Bar
+        // =========================================================================
+        // Layer 2B: Standard Interactive Frosted-Glass Control Layout
+        // =========================================================================
+        AnimatedVisibility(
+            visible = !isImmersiveMode,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 52.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top bar: brand & track counter + quality badge
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    val modeIcon = when (playMode) {
-                        AudioPlayMode.REPEAT_ALL -> Icons.Default.Repeat
-                        AudioPlayMode.REPEAT_ONE -> Icons.Default.RepeatOne
-                        AudioPlayMode.SHUFFLE -> Icons.Default.Shuffle
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "WEBFLIX MUSIC",
+                            color = NetflixColors.Red,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.8.sp
+                        )
+                        Text(
+                            text = "•",
+                            color = Color(0x99FFFFFF),
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "${currentIndex + 1} / ${playlist.size}",
+                            color = Color(0xDDFFFFFF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
-                    AudioControlChip(
-                        icon = modeIcon,
-                        label = playMode.label,
-                        onClick = ::cyclePlayMode
-                    )
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    // Audio format & Hi-Res / Lossless pills
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (techSpecs.isHiRes) {
+                            QualityPill(
+                                text = "HI-RES",
+                                containerColor = Color(0xFFD9961E),
+                                contentColor = Color(0xFF141008)
+                            )
+                        } else if (isLossless) {
+                            QualityPill(
+                                text = "LOSSLESS",
+                                containerColor = Color(0xCC9C5E14),
+                                contentColor = NetflixColors.White
+                            )
+                        }
+                        val formatBadge = techSpecs.codecLabel.ifBlank { currentAudio.extension.uppercase(Locale.US) }
+                        if (formatBadge.isNotBlank()) {
+                            QualityPill(
+                                text = formatBadge,
+                                containerColor = Color(0x40FFFFFF),
+                                contentColor = NetflixColors.White
+                            )
+                        }
+                        if (currentAudio.sizeBytes > 0L) {
+                            Text(
+                                text = MediaFormatters.formatFileSize(currentAudio.sizeBytes),
+                                color = Color(0xCCFFFFFF),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
 
-                    AudioControlIconButton(
-                        icon = Icons.Default.SkipPrevious,
-                        contentDescription = "上一首",
-                        onClick = {
-                            if (exoPlayer.currentPosition > 5_000L || playlist.size <= 1) {
-                                exoPlayer.seekTo(0L)
-                            } else {
-                                exoPlayer.seekToPreviousMediaItem()
+                // Center stage: crisp Album Art Card with ambient glow (left) + Metadata & Specs (right)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(46.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 16.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(310.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            primaryAccent.copy(alpha = 0.45f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    shape = CircleShape
+                                )
+                        )
+                        AlbumCoverCard(
+                            coverBitmap = activeArtwork?.coverBitmap,
+                            title = displayTitle,
+                            isLossless = isLossless,
+                            isBuffering = isBuffering,
+                            sizeDp = 258
+                        )
+                    }
+
+                    // Right column: Song Title, Artist/Album, Live Audio Spec Strip, Error Banner
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            color = NetflixColors.White,
+                            fontSize = 31.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 38.sp,
+                            style = TextStyle(
+                                shadow = Shadow(
+                                    color = Color(0x99000000),
+                                    offset = Offset(0f, 3f),
+                                    blurRadius = 10f
+                                )
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = displaySubtitle,
+                            color = Color(0xE6FFFFFF),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                shadow = Shadow(
+                                    color = Color(0x88000000),
+                                    offset = Offset(0f, 2f),
+                                    blurRadius = 6f
+                                )
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        val specItems = buildList {
+                            if (techSpecs.sampleRateLabel.isNotBlank()) add(techSpecs.sampleRateLabel)
+                            if (techSpecs.bitDepthLabel.isNotBlank()) add(techSpecs.bitDepthLabel)
+                            if (techSpecs.channelLabel.isNotBlank()) add(techSpecs.channelLabel)
+                            if (techSpecs.bitrateLabel.isNotBlank()) add(techSpecs.bitrateLabel)
+                        }
+                        if (specItems.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0x3D101218), RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = specItems.joinToString("  •  "),
+                                    color = if (isLossless) Color(0xFFF7CE76) else Color(0xE0FFFFFF),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
-                    )
 
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    AudioControlIconButton(
-                        icon = Icons.Default.FastRewind,
-                        contentDescription = "快退 10 秒",
-                        onClick = { scheduleRelativeSeek(-10_000L) }
-                    )
-
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    // Primary Play/Pause Circle Button
-                    Surface(
-                        onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                        },
-                        modifier = Modifier
-                            .size(62.dp)
-                            .focusRequester(playPauseFocusRequester),
-                        shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = NetflixColors.Red,
-                            contentColor = NetflixColors.White,
-                            focusedContainerColor = NetflixColors.White,
-                            focusedContentColor = NetflixColors.Background
-                        ),
-                        border = ClickableSurfaceDefaults.border(
-                            focusedBorder = Border(
-                                border = BorderStroke(3.dp, NetflixColors.Red),
-                                shape = CircleShape
+                        AnimatedVisibility(
+                            visible = pendingSeekDeltaMs != 0L,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            val sign = if (pendingSeekDeltaMs > 0) "+" else "-"
+                            val sec = kotlin.math.abs(pendingSeekDeltaMs) / 1000L
+                            Text(
+                                text = "跳转 ${sign}${sec}s → ${MediaFormatters.formatDuration(currentPositionMs)}",
+                                color = NetflixColors.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 12.dp)
                             )
-                        ),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "暂停" else "播放",
-                                modifier = Modifier.size(32.dp)
+                        }
+
+                        if (errorMessage != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                color = Color(0xFFFF7A7A),
+                                fontSize = 14.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Bottom frosted glass timeline + TV Remote Control Row
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0x3DFFFFFF))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(bufferedFraction)
+                                    .fillMaxHeight()
+                                    .background(Color(0x66FFFFFF))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progressFraction)
+                                    .fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(NetflixColors.Red, primaryAccent)
+                                        )
+                                    )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = MediaFormatters.formatDuration(currentPositionMs),
+                                color = NetflixColors.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = MediaFormatters.formatDuration(durationMs),
+                                color = Color(0xCCFFFFFF),
+                                fontSize = 13.sp
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    AudioControlIconButton(
-                        icon = Icons.Default.FastForward,
-                        contentDescription = "快进 10 秒",
-                        onClick = { scheduleRelativeSeek(10_000L) }
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    AudioControlIconButton(
-                        icon = Icons.Default.SkipNext,
-                        contentDescription = "下一首",
-                        onClick = {
-                            if (playlist.size > 1) exoPlayer.seekToNextMediaItem()
+                    // Centered Frosted-Glass D-pad Control Bar (with Immersive Mode button)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val modeIcon = when (playMode) {
+                            AudioPlayMode.REPEAT_ALL -> Icons.Default.Repeat
+                            AudioPlayMode.REPEAT_ONE -> Icons.Default.RepeatOne
+                            AudioPlayMode.SHUFFLE -> Icons.Default.Shuffle
                         }
-                    )
+                        AudioControlChip(
+                            icon = modeIcon,
+                            label = playMode.label,
+                            onClick = ::cyclePlayMode
+                        )
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
-                    AudioControlChip(
-                        icon = Icons.Default.QueueMusic,
-                        label = "列表 (${playlist.size})",
-                        onClick = { showPlaylistDialog = true }
-                    )
+                        AudioControlIconButton(
+                            icon = Icons.Default.SkipPrevious,
+                            contentDescription = "上一首",
+                            onClick = {
+                                if (exoPlayer.currentPosition > 5_000L || playlist.size <= 1) {
+                                    exoPlayer.seekTo(0L)
+                                } else {
+                                    exoPlayer.seekToPreviousMediaItem()
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        AudioControlIconButton(
+                            icon = Icons.Default.FastRewind,
+                            contentDescription = "快退 10 秒",
+                            onClick = { scheduleRelativeSeek(-10_000L) }
+                        )
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        // Primary Play/Pause Circle Button
+                        Surface(
+                            onClick = {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            },
+                            modifier = Modifier
+                                .size(62.dp)
+                                .focusRequester(playPauseFocusRequester),
+                            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = NetflixColors.Red,
+                                contentColor = NetflixColors.White,
+                                focusedContainerColor = NetflixColors.White,
+                                focusedContentColor = NetflixColors.Background
+                            ),
+                            border = ClickableSurfaceDefaults.border(
+                                border = Border(
+                                    border = BorderStroke(1.dp, Color(0x55FFFFFF)),
+                                    shape = CircleShape
+                                ),
+                                focusedBorder = Border(
+                                    border = BorderStroke(3.dp, NetflixColors.Red),
+                                    shape = CircleShape
+                                )
+                            ),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "暂停" else "播放",
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        AudioControlIconButton(
+                            icon = Icons.Default.FastForward,
+                            contentDescription = "快进 10 秒",
+                            onClick = { scheduleRelativeSeek(10_000L) }
+                        )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        AudioControlIconButton(
+                            icon = Icons.Default.SkipNext,
+                            contentDescription = "下一首",
+                            onClick = {
+                                if (playlist.size > 1) exoPlayer.seekToNextMediaItem()
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        AudioControlChip(
+                            icon = Icons.Default.Fullscreen,
+                            label = "沉浸",
+                            onClick = ::enterImmersiveMode
+                        )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        AudioControlChip(
+                            icon = Icons.Default.QueueMusic,
+                            label = "列表 (${playlist.size})",
+                            onClick = { showPlaylistDialog = true }
+                        )
+                    }
                 }
             }
         }
@@ -893,6 +1226,84 @@ fun AudioPlayerScreen(
 }
 
 @Composable
+private fun AlbumCoverCard(
+    coverBitmap: ImageBitmap?,
+    title: String,
+    isLossless: Boolean,
+    isBuffering: Boolean,
+    sizeDp: Int
+) {
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .shadow(28.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF181A22))
+            .border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0x70FFFFFF), Color(0x20FFFFFF), Color(0x45FFFFFF))
+                ),
+                shape = RoundedCornerShape(20.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Crossfade(
+            targetState = coverBitmap,
+            animationSpec = tween(durationMillis = 480),
+            label = "album_cover_art",
+            modifier = Modifier.fillMaxSize()
+        ) { cover ->
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (isLossless) {
+                                    listOf(Color(0xFF3E2912), Color(0xFF171310))
+                                } else {
+                                    listOf(Color(0xFF351838), Color(0xFF15121A))
+                                }
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Album,
+                        contentDescription = null,
+                        tint = if (isLossless) Color(0xFFF2B649) else Color(0xFFE08AD8),
+                        modifier = Modifier.size((sizeDp * 0.38f).dp)
+                    )
+                }
+            }
+        }
+
+        if (isBuffering) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x55000000)),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = NetflixColors.Red,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(42.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QualityPill(
     text: String,
     containerColor: Color,
@@ -900,7 +1311,8 @@ private fun QualityPill(
 ) {
     Box(
         modifier = Modifier
-            .background(containerColor, RoundedCornerShape(5.dp))
+            .background(containerColor, RoundedCornerShape(6.dp))
+            .border(0.8.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
@@ -925,14 +1337,14 @@ private fun AudioControlIconButton(
         modifier = Modifier.size(48.dp),
         shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x66222222),
+            containerColor = Color(0x4D181A24),
             contentColor = NetflixColors.White,
             focusedContainerColor = NetflixColors.White,
             focusedContentColor = NetflixColors.Background
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                border = BorderStroke(1.dp, Color(0x42FFFFFF)),
                 shape = CircleShape
             ),
             focusedBorder = Border(
@@ -946,7 +1358,7 @@ private fun AudioControlIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
     }
@@ -963,14 +1375,14 @@ private fun AudioControlChip(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(22.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x66222222),
+            containerColor = Color(0x4D181A24),
             contentColor = NetflixColors.White,
             focusedContainerColor = NetflixColors.White,
             focusedContentColor = NetflixColors.Background
         ),
         border = ClickableSurfaceDefaults.border(
             border = Border(
-                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+                border = BorderStroke(1.dp, Color(0x42FFFFFF)),
                 shape = RoundedCornerShape(22.dp)
             ),
             focusedBorder = Border(
@@ -983,7 +1395,7 @@ private fun AudioControlChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
         ) {
             Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(18.dp))
             Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1021,8 +1433,8 @@ private fun AudioPlaylistDialog(
                 modifier = Modifier
                     .width(620.dp)
                     .heightIn(max = 460.dp)
-                    .background(Color(0xF5191919), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(14.dp))
+                    .background(Color(0xEB15171F), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(16.dp))
                     .padding(22.dp)
             ) {
                 Row(
@@ -1060,7 +1472,7 @@ private fun AudioPlaylistDialog(
                                 .then(if (isCurrent) Modifier.focusRequester(activeItemFocusRequester) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(8.dp)),
                             colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isCurrent) Color(0xFF33181A) else Color(0xFF242424),
+                                containerColor = if (isCurrent) Color(0xFF33181A) else Color(0xCC222530),
                                 contentColor = NetflixColors.White,
                                 focusedContainerColor = NetflixColors.White,
                                 focusedContentColor = NetflixColors.Background
@@ -1134,8 +1546,6 @@ private fun buildAudioExoPlayer(
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         .setEnableDecoderFallback(true)
 
-    // Tuned for 50MB-500MB Hi-Res lossless audio over LAN WebDAV:
-    // - 1s fast start, 15s-45s jitter cushion, 24MB strict RAM cap, 10s in-memory back-buffer for instant rewind
     val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
             /* minBufferMs = */ 15_000,
@@ -1150,7 +1560,6 @@ private fun buildAudioExoPlayer(
 
     val okHttpClient = container.webDavClient.getStreamingClient(server)
     val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-    // Constant-bitrate seeking enables instant Range seeks on large MP3 / ADTS AAC files
     val extractorsFactory = DefaultExtractorsFactory()
         .setConstantBitrateSeekingEnabled(true)
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
@@ -1290,8 +1699,9 @@ private suspend fun fetchAudioCoverRangeBytes(
 
 /**
  * Decodes embedded cover bytes into:
- * 1) A crisp <=640x640 foreground album art bitmap
- * 2) A tiny 96x96 soft-blurred atmospheric backdrop bitmap (18KB RAM, works smoothly on all API 24+ TVs)
+ * 1) A crisp <=960px foreground album art bitmap
+ * 2) A vibrant, saturation-boosted 160x160 3-pass frosted-glass backdrop (~100KB RAM, smooth on all API 24+ TVs)
+ * 3) Extracted primary & secondary luminous accent colors for the ambient aurora glow
  */
 private fun decodeCoverAndBackdrop(bytes: ByteArray, trackPath: String): DecodedAudioArtwork? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1316,36 +1726,118 @@ private fun decodeCoverAndBackdrop(bytes: ByteArray, trackPath: String): Decoded
         )
     }.getOrNull() ?: return null
 
-    val backdropBitmap = createAmbientBlurBackdrop(coverBitmap)
+    val (backdropBitmap, primaryAccent, secondaryAccent) = createFrostedGlassBackdropAndPalette(coverBitmap)
     return DecodedAudioArtwork(
         trackPath = trackPath,
         coverBitmap = coverBitmap.asImageBitmap(),
-        backdropBitmap = backdropBitmap.asImageBitmap()
+        backdropBitmap = backdropBitmap.asImageBitmap(),
+        primaryAccent = primaryAccent,
+        secondaryAccent = secondaryAccent
     )
 }
 
+private data class FrostedBackdropResult(
+    val backdrop: Bitmap,
+    val primaryAccent: Color,
+    val secondaryAccent: Color
+)
+
 /**
- * Produces a lightweight 96x96 blurred atmospheric backdrop in < 1ms on CPU without RenderScript
- * or API-31-only GPU blur shaders — silky smooth on every Android TV box from Android 7 to 15.
+ * Produces a vibrant, dreamy Apple-Music-style frosted glass backdrop on CPU in ~3ms
+ * (works identically on Android 7 through Android 15 TV boxes without GPU shader stalls):
+ * - Extracts 2 distinct saturated accent colors from the album cover
+ * - Boosts vibrancy & lifts shadows slightly so dark concert/album covers radiate color through the glass
+ * - Runs a 3-pass separable box blur (radius = 10 on 160x160) approximating a silky Gaussian blur
  */
-private fun createAmbientBlurBackdrop(source: Bitmap): Bitmap {
-    val w = 96
-    val h = 96
+private fun createFrostedGlassBackdropAndPalette(source: Bitmap): FrostedBackdropResult {
+    val w = 160
+    val h = 160
     val scaled = Bitmap.createScaledBitmap(source, w, h, true)
     val pixels = IntArray(w * h)
     scaled.getPixels(pixels, 0, w, 0, 0, w, h)
     if (scaled !== source) scaled.recycle()
 
-    val temp = IntArray(w * h)
-    // Two-pass separable box blur (radius = 4) for soft dreamy atmospheric bokeh
-    repeat(2) {
-        boxBlurHorizontal(pixels, temp, w, h, radius = 4)
-        boxBlurVertical(temp, pixels, w, h, radius = 4)
+    // Extract primary & secondary vibrant accent hues across 12 hue buckets
+    val bucketCount = 12
+    val bucketWeights = FloatArray(bucketCount)
+    val bucketR = FloatArray(bucketCount)
+    val bucketG = FloatArray(bucketCount)
+    val bucketB = FloatArray(bucketCount)
+
+    val hsv = FloatArray(3)
+    for (i in pixels.indices) {
+        val px = pixels[i]
+        val r = (px shr 16) and 0xFF
+        val g = (px shr 8) and 0xFF
+        val b = px and 0xFF
+
+        AndroidColor.RGBToHSV(r, g, b, hsv)
+
+        // Accumulate vibrant palette candidates (skip near-black/near-white noise)
+        if (i % 7 == 0 && hsv[1] > 0.22f && hsv[2] > 0.18f) {
+            val bucket = ((hsv[0] / 30f).toInt()).coerceIn(0, bucketCount - 1)
+            val weight = hsv[1] * hsv[1] * (0.4f + hsv[2])
+            bucketWeights[bucket] += weight
+            bucketR[bucket] += r * weight
+            bucketG[bucket] += g * weight
+            bucketB[bucket] += b * weight
+        }
+
+        // Vibrancy boost + gentle shadow lift for rich frosted-glass luminance
+        hsv[1] = (hsv[1] * 1.42f).coerceIn(0f, 1f)
+        hsv[2] = (hsv[2] * 1.15f + 0.05f).coerceIn(0.06f, 0.96f)
+        pixels[i] = AndroidColor.HSVToColor(hsv)
     }
 
-    return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+    val topBuckets = (0 until bucketCount)
+        .filter { bucketWeights[it] > 0.5f }
+        .sortedByDescending { bucketWeights[it] }
+
+    val primaryAccent = if (topBuckets.isNotEmpty()) {
+        val b = topBuckets[0]
+        normalizeGlowColor(
+            (bucketR[b] / bucketWeights[b]).toInt(),
+            (bucketG[b] / bucketWeights[b]).toInt(),
+            (bucketB[b] / bucketWeights[b]).toInt()
+        )
+    } else {
+        Color(0xFFC22D6D)
+    }
+
+    val secondaryBucket = topBuckets.firstOrNull { candidate ->
+        val dist = kotlin.math.abs(candidate - topBuckets[0])
+        minOf(dist, bucketCount - dist) >= 2
+    } ?: topBuckets.getOrNull(1)
+
+    val secondaryAccent = if (secondaryBucket != null) {
+        normalizeGlowColor(
+            (bucketR[secondaryBucket] / bucketWeights[secondaryBucket]).toInt(),
+            (bucketG[secondaryBucket] / bucketWeights[secondaryBucket]).toInt(),
+            (bucketB[secondaryBucket] / bucketWeights[secondaryBucket]).toInt()
+        )
+    } else {
+        primaryAccent.copy(alpha = 0.85f)
+    }
+
+    // 3-pass separable box blur (radius = 10 on 160x160) -> silky Gaussian frosted glass
+    val temp = IntArray(w * h)
+    repeat(3) {
+        boxBlurHorizontal(pixels, temp, w, h, radius = 10)
+        boxBlurVertical(temp, pixels, w, h, radius = 10)
+    }
+
+    val backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
         setPixels(pixels, 0, w, 0, 0, w, h)
     }
+    return FrostedBackdropResult(backdrop, primaryAccent, secondaryAccent)
+}
+
+private fun normalizeGlowColor(r: Int, g: Int, b: Int): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.RGBToHSV(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255), hsv)
+    hsv[1] = hsv[1].coerceIn(0.55f, 0.95f)
+    hsv[2] = hsv[2].coerceIn(0.62f, 0.92f)
+    return Color(AndroidColor.HSVToColor(hsv))
 }
 
 private fun boxBlurHorizontal(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int) {
