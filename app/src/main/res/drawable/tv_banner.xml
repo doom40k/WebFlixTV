@@ -15,35 +15,20 @@
                 android:endX="320"
                 android:endY="180"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#1E1F26" />
-                <item android:offset="0.55" android:color="#141418" />
-                <item android:offset="1.0" android:color="#0C0C0F" />
+                <item android:offset="0.0" android:color="#191A22" />
+                <item android:offset="0.55" android:color="#121318" />
+                <item android:offset="1.0" android:color="#0A0B0E" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Ambient crimson glow behind the left-aligned 3D cube -->
-    <path android:pathData="M88,18 A72,72 0 1,1 87.99,18 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="88"
-                android:centerY="90"
-                android:gradientRadius="72"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#4DE50914" />
-                <item android:offset="0.6" android:color="#18E50914" />
-                <item android:offset="1.0" android:color="#00E50914" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Left 3D Isometric DavBox Cube (center = 88, 90; radius = 44) -->
+    <!-- Understated Matte Graphite 3D Cube (center = 88, 90; radius = 44) -->
     <!-- Top face -->
     <path android:pathData="M88,46 L126.1,68 L88,90 L49.9,68 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="54" android:startY="50" android:endX="122" android:endY="86" android:type="linear">
-                <item android:offset="0.0" android:color="#FF6E66" />
-                <item android:offset="1.0" android:color="#F42B2B" />
+                <item android:offset="0.0" android:color="#3A3E4B" />
+                <item android:offset="1.0" android:color="#2E313D" />
             </gradient>
         </aapt:attr>
     </path>
@@ -51,8 +36,8 @@
     <path android:pathData="M49.9,68 L88,90 L88,134 L49.9,112 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="50" android:startY="72" android:endX="88" android:endY="132" android:type="linear">
-                <item android:offset="0.0" android:color="#C61722" />
-                <item android:offset="1.0" android:color="#800A14" />
+                <item android:offset="0.0" android:color="#22252E" />
+                <item android:offset="1.0" android:color="#191B23" />
             </gradient>
         </aapt:attr>
     </path>
@@ -60,23 +45,51 @@
     <path android:pathData="M88,90 L126.1,68 L126.1,112 L88,134 Z">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="88" android:startY="72" android:endX="126" android:endY="130" android:type="linear">
-                <item android:offset="0.0" android:color="#E50914" />
-                <item android:offset="1.0" android:color="#A6101B" />
+                <item android:offset="0.0" android:color="#2B2E39" />
+                <item android:offset="1.0" android:color="#20222B" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Crisp bevel highlight -->
+    <!-- Subtle metallic bevel -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#66FFFFFF"
-        android:strokeWidth="1.4"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="1.3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:pathData="M51,68.6 L88,90 L125,68.6 M88,90 L88,132.8" />
-    <!-- Centered Play glyph -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M79.2,75.2 C77.4,74.2 75.2,75.5 75.2,77.6 L75.2,102.4 C75.2,104.5 77.4,105.8 79.2,104.8 L103.0,92.4 C104.9,91.4 104.9,88.6 103.0,87.6 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#22FFFFFF"
+        android:strokeWidth="1.0"
+        android:strokeLineJoin="round"
+        android:pathData="M88,46 L126.1,68 L126.1,112 L88,134 L49.9,112 L49.9,68 Z" />
+
+    <!-- Luminous crimson glow centered behind the Play triangle -->
+    <path android:pathData="M90,54 A36,36 0 1,1 89.99,54 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="90"
+                android:centerY="90"
+                android:gradientRadius="36"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#6CE50914" />
+                <item android:offset="0.6" android:color="#24E50914" />
+                <item android:offset="1.0" android:color="#00E50914" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- HERO: Enlarged luminous crimson Play triangle -->
+    <path android:pathData="M75.5,69.6 C72.4,67.8 68.6,70.0 68.6,73.5 L68.6,106.5 C68.6,110.0 72.4,112.2 75.5,110.4 L108.4,93.6 C111.5,92.0 111.5,88.0 108.4,86.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="69" android:startY="69" android:endX="110" android:endY="110" android:type="linear">
+                <item android:offset="0.0" android:color="#FF5C58" />
+                <item android:offset="0.55" android:color="#E50914" />
+                <item android:offset="1.0" android:color="#C20812" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
     <!-- Right-side geometric vector wordmark: DAVBOX -->
     <!-- D -->

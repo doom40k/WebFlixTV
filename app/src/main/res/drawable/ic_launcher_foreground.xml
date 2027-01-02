@@ -6,17 +6,13 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
+    <!-- Understated Matte Graphite 3D Cube -->
     <!-- Top Face -->
     <path android:pathData="M54,25.5 L78.7,39.75 L54,54 L29.3,39.75 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="33"
-                android:startY="27"
-                android:endX="75"
-                android:endY="52"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#FF6E66" />
-                <item android:offset="1.0" android:color="#F42B2B" />
+            <gradient android:startX="33" android:startY="27" android:endX="75" android:endY="52" android:type="linear">
+                <item android:offset="0.0" android:color="#3A3E4B" />
+                <item android:offset="1.0" android:color="#2E313D" />
             </gradient>
         </aapt:attr>
     </path>
@@ -24,14 +20,9 @@
     <!-- Left Face -->
     <path android:pathData="M29.3,39.75 L54,54 L54,82.5 L29.3,68.25 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="29"
-                android:startY="42"
-                android:endX="54"
-                android:endY="81"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#C61722" />
-                <item android:offset="1.0" android:color="#800A14" />
+            <gradient android:startX="29" android:startY="42" android:endX="54" android:endY="81" android:type="linear">
+                <item android:offset="0.0" android:color="#22252E" />
+                <item android:offset="1.0" android:color="#191B23" />
             </gradient>
         </aapt:attr>
     </path>
@@ -39,29 +30,51 @@
     <!-- Right Face -->
     <path android:pathData="M54,54 L78.7,39.75 L78.7,68.25 L54,82.5 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="54"
-                android:startY="42"
-                android:endX="79"
-                android:endY="79"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#E50914" />
-                <item android:offset="1.0" android:color="#A6101B" />
+            <gradient android:startX="54" android:startY="42" android:endX="79" android:endY="79" android:type="linear">
+                <item android:offset="0.0" android:color="#2B2E39" />
+                <item android:offset="1.0" android:color="#20222B" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Crisp glass bevel ridge -->
+    <!-- Subtle metallic ridge highlight -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#66FFFFFF"
-        android:strokeWidth="1.2"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="1.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:pathData="M30,40.1 L54,54 L78,40.1 M54,54 L54,81.6" />
-
-    <!-- Centered rounded Play glyph -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M47.8,44.4 C46.6,43.7 45.0,44.6 45.0,46.0 L45.0,62.0 C45.0,63.4 46.6,64.3 47.8,63.6 L64.0,55.6 C65.3,54.9 65.3,53.1 64.0,52.4 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#22FFFFFF"
+        android:strokeWidth="0.9"
+        android:strokeLineJoin="round"
+        android:pathData="M54,25.5 L78.7,39.75 L78.7,68.25 L54,82.5 L29.3,68.25 L29.3,39.75 Z" />
+
+    <!-- Luminous crimson glow directly behind the Play triangle -->
+    <path android:pathData="M55,32 A22,22 0 1,1 54.99,32 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="55"
+                android:centerY="54"
+                android:gradientRadius="22"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#6EE50914" />
+                <item android:offset="0.6" android:color="#26E50914" />
+                <item android:offset="1.0" android:color="#00E50914" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- HERO: Enlarged luminous crimson Play triangle -->
+    <path android:pathData="M46.4,41.0 C44.5,39.9 42.1,41.3 42.1,43.5 L42.1,64.5 C42.1,66.7 44.5,68.1 46.4,67.0 L67.2,56.3 C69.1,55.3 69.1,52.7 67.2,51.7 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="42" android:startY="40" android:endX="68" android:endY="67" android:type="linear">
+                <item android:offset="0.0" android:color="#FF5C58" />
+                <item android:offset="0.55" android:color="#E50914" />
+                <item android:offset="1.0" android:color="#C20812" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
