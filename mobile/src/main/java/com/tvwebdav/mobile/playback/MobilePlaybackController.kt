@@ -174,6 +174,8 @@ class MobilePlaybackController(
     private var idleTeardownJob: Job? = null
     private var rangeCoverJob: Job? = null
     private var resumeSeekJob: Job? = null
+    private var fadeInJob: Job? = null
+    private var pendingAntiPopFadeIn = false
     private var suppressNextTransitionForEndOfTrack = false
 
     fun getPlayer(): ExoPlayer? = _activePlayer.value
@@ -189,7 +191,12 @@ class MobilePlaybackController(
             cur.currentItem?.path == playlist[safeIdx].path &&
             _activePlayer.value != null
         ) {
-            _activePlayer.value?.play()
+            _activePlayer.value?.let { existing ->
+                if (!existing.isPlaying) {
+                    armAntiPopMute(existing)
+                    existing.play()
+                }
+            }
             ensureServiceStarted()
             return
         }
@@ -228,10 +235,10 @@ class MobilePlaybackController(
             )
         }
 
-        player.volume = 1.0f
+        armAntiPopMute(player)
         player.playbackParameters = PlaybackParameters(1.0f)
         applyPlayModeToPlayer(player, _state.value.playMode)
-        applyAudioOffloadPreference(player, enableOffload = true)
+        applyAudioOffloadPreference(player, enableOffload = false)
         player.setMediaItems(exoItems, safeIdx, 0L)
         player.playWhenReady = true
         player.prepare()
@@ -341,7 +348,11 @@ class MobilePlaybackController(
             persistVideoProgressNow()
             player.pause()
         } else {
-            player.volume = 1.0f
+            if (_state.value.kind == PlaybackKind.AUDIO) {
+                armAntiPopMute(player)
+            } else {
+                player.volume = 1.0f
+            }
             player.play()
             ensureServiceStarted()
         }
@@ -363,6 +374,7 @@ class MobilePlaybackController(
         val player = _activePlayer.value ?: return
         if (_state.value.playlist.size > 1) {
             persistVideoProgressNow()
+            if (_state.value.kind == PlaybackKind.AUDIO) armAntiPopMute(player)
             player.seekToNextMediaItem()
         }
     }
@@ -370,9 +382,11 @@ class MobilePlaybackController(
     fun skipPrevious() {
         val player = _activePlayer.value ?: return
         if (player.currentPosition > 5_000L || _state.value.playlist.size <= 1) {
+            if (_state.value.kind == PlaybackKind.AUDIO) armAntiPopMute(player)
             player.seekTo(0L)
         } else {
             persistVideoProgressNow()
+            if (_state.value.kind == PlaybackKind.AUDIO) armAntiPopMute(player)
             player.seekToPreviousMediaItem()
         }
     }
@@ -381,6 +395,7 @@ class MobilePlaybackController(
         val player = _activePlayer.value ?: return
         if (index in _state.value.playlist.indices) {
             persistVideoProgressNow()
+            if (_state.value.kind == PlaybackKind.AUDIO) armAntiPopMute(player)
             player.seekTo(index, 0L)
             player.playWhenReady = true
         }
@@ -403,10 +418,6 @@ class MobilePlaybackController(
     fun setPlaybackSpeed(speed: Float) {
         val player = _activePlayer.value ?: return
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        // Disable hardware offload when speed != 1.0x for guaranteed compatibility across Android 14/15
-        if (_state.value.kind == PlaybackKind.AUDIO) {
-            applyAudioOffloadPreference(player, enableOffload = (clamped == 1.0f))
-        }
         player.playbackParameters = PlaybackParameters(clamped)
         _state.update { it.copy(playbackSpeed = clamped) }
     }
@@ -532,6 +543,8 @@ class MobilePlaybackController(
         idleTeardownJob?.cancel()
         rangeCoverJob?.cancel()
         resumeSeekJob?.cancel()
+        fadeInJob?.cancel()
+        pendingAntiPopFadeIn = false
 
         val old = _activePlayer.value
         _activePlayer.value = null
@@ -554,8 +567,16 @@ class MobilePlaybackController(
 
         existing?.release()
 
+        // For pure audio playback, prefer Android's native decoders (EXTENSION_RENDERER_MODE_ON)
+        // so MP3/AAC/FLAC/WAV/OPUS honor gapless/encoder-delay priming cleanly without FFmpeg startup pops,
+        // while still keeping Jellyfin FFmpeg automatically enabled for ALAC/WMA/AC3/DTS/APE.
+        val rendererMode = if (kind == PlaybackKind.AUDIO) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        } else {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(rendererMode)
             .setEnableDecoderFallback(true)
 
         // Radio-coalescing buffer policy:
@@ -629,7 +650,11 @@ class MobilePlaybackController(
             _state.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
                 idleTeardownJob?.cancel()
+                if (player.playbackState == Player.STATE_READY) {
+                    maybeRunAntiPopFadeIn(player)
+                }
             } else {
+                fadeInJob?.cancel()
                 persistVideoProgressNow()
                 scheduleIdleTeardown(delayMs = 5 * 60_000L)
             }
@@ -642,6 +667,9 @@ class MobilePlaybackController(
                     isBuffering = buffering,
                     errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage
                 )
+            }
+            if (playbackState == Player.STATE_READY && player.isPlaying) {
+                maybeRunAntiPopFadeIn(player)
             }
             if (playbackState == Player.STATE_ENDED &&
                 _state.value.sleepTimer.mode == SleepTimerMode.END_OF_TRACK
@@ -662,6 +690,15 @@ class MobilePlaybackController(
                 scheduleIdleTeardown(delayMs = 30_000L)
                 suppressNextTransitionForEndOfTrack = false
                 return
+            }
+
+            if (_state.value.kind == PlaybackKind.AUDIO &&
+                reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            ) {
+                armAntiPopMute(player)
+                if (player.isPlaying && player.playbackState == Player.STATE_READY) {
+                    maybeRunAntiPopFadeIn(player)
+                }
             }
 
             val idx = player.currentMediaItemIndex
@@ -816,12 +853,50 @@ class MobilePlaybackController(
                 .setIsSpeedChangeSupportRequired(true)
                 .build()
         } else {
-            TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+            TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                .build()
         }
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
             .setAudioOffloadPreferences(prefs)
             .build()
+    }
+
+    /**
+     * Briefly mutes AudioTrack output before a track starts or switches so initial DAC sample-rate
+     * switches, DC-offset steps, and decoder priming frames never produce a harsh startup pop/beep.
+     */
+    private fun armAntiPopMute(player: ExoPlayer) {
+        if (_state.value.sleepTimer.isFadingOut) return
+        fadeInJob?.cancel()
+        pendingAntiPopFadeIn = true
+        player.volume = 0f
+    }
+
+    /**
+     * Waits 40ms for the initial AudioTrack & decoder priming frame to settle, then ramps volume
+     * smoothly to 1.0f over 60ms (imperceptible to listeners, completely eliminates start pops).
+     */
+    private fun maybeRunAntiPopFadeIn(player: ExoPlayer) {
+        if (_state.value.sleepTimer.isFadingOut) return
+        if (!pendingAntiPopFadeIn && player.volume >= 0.99f) return
+        pendingAntiPopFadeIn = false
+        fadeInJob?.cancel()
+        fadeInJob = scope.launch {
+            delay(40L)
+            val steps = 6
+            for (step in 1..steps) {
+                if (_activePlayer.value !== player ||
+                    !player.isPlaying ||
+                    _state.value.sleepTimer.isFadingOut
+                ) {
+                    return@launch
+                }
+                player.volume = step.toFloat() / steps.toFloat()
+                if (step < steps) delay(10L)
+            }
+        }
     }
 
     private fun ensureServiceStarted() {

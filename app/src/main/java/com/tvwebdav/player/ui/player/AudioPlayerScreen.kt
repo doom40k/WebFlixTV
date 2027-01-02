@@ -1497,7 +1497,7 @@ private fun buildAudioExoPlayer(
     server: WebDavServer
 ): ExoPlayer {
     val renderersFactory = DefaultRenderersFactory(context)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
 
     val loadControl = DefaultLoadControl.Builder()

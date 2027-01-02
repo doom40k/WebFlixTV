@@ -3,6 +3,7 @@ package com.tvwebdav.mobile.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -35,7 +36,9 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -69,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +97,7 @@ import kotlin.math.abs
 
 private enum class MobileVideoSheet {
     NONE,
+    MORE_OPTIONS,
     AUDIO_TRACKS,
     SUBTITLES,
     SPEED,
@@ -131,6 +136,9 @@ fun MobileVideoPlayerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
+    val configuration = LocalConfiguration.current
+    val isCompactPortrait = configuration.orientation != Configuration.ORIENTATION_LANDSCAPE &&
+        configuration.screenWidthDp < 560
     val state by playbackController.state.collectAsStateWithLifecycle()
     val activePlayer by playbackController.activePlayer.collectAsStateWithLifecycle()
 
@@ -623,34 +631,45 @@ fun MobileVideoPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            VideoActionChip(
-                                icon = Icons.Rounded.Audiotrack,
-                                label = "音轨(${state.audioTracks.size})",
-                                onClick = { activeSheet = MobileVideoSheet.AUDIO_TRACKS }
-                            )
-                            VideoActionChip(
-                                icon = Icons.Rounded.Subtitles,
-                                label = "字幕(${state.subtitleTracks.size})",
-                                onClick = { activeSheet = MobileVideoSheet.SUBTITLES }
-                            )
-                            VideoActionChip(
-                                icon = Icons.Rounded.Speed,
-                                label = "${state.playbackSpeed}x",
-                                onClick = { activeSheet = MobileVideoSheet.SPEED }
-                            )
-                            IconButton(
-                                onClick = {
-                                    val all = MobileVideoResize.entries
-                                    resizeOption = all[(resizeOption.ordinal + 1) % all.size]
-                                    showHud(resizeOption.label)
-                                    controlsTouchTick++
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AspectRatio,
-                                    contentDescription = "画面比例",
-                                    tint = Color.White
+                            if (isCompactPortrait) {
+                                VideoActionChip(
+                                    icon = Icons.Rounded.MoreHoriz,
+                                    label = "更多",
+                                    onClick = {
+                                        activeSheet = MobileVideoSheet.MORE_OPTIONS
+                                        controlsTouchTick++
+                                    }
                                 )
+                            } else {
+                                VideoActionChip(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    label = "音轨(${state.audioTracks.size})",
+                                    onClick = { activeSheet = MobileVideoSheet.AUDIO_TRACKS }
+                                )
+                                VideoActionChip(
+                                    icon = Icons.Rounded.Subtitles,
+                                    label = "字幕(${state.subtitleTracks.size})",
+                                    onClick = { activeSheet = MobileVideoSheet.SUBTITLES }
+                                )
+                                VideoActionChip(
+                                    icon = Icons.Rounded.Speed,
+                                    label = "${state.playbackSpeed}x",
+                                    onClick = { activeSheet = MobileVideoSheet.SPEED }
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val all = MobileVideoResize.entries
+                                        resizeOption = all[(resizeOption.ordinal + 1) % all.size]
+                                        showHud(resizeOption.label)
+                                        controlsTouchTick++
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AspectRatio,
+                                        contentDescription = "画面比例",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
                     }
@@ -659,8 +678,27 @@ fun MobileVideoPlayerScreen(
         }
     }
 
-    // Light Material 3 ModalBottomSheets for Audio Tracks, Embedded Subtitles, Speed, Sleep Timer
+    // Light Material 3 ModalBottomSheets for More Options, Audio Tracks, Embedded Subtitles, Speed, Sleep Timer
     when (activeSheet) {
+        MobileVideoSheet.MORE_OPTIONS -> {
+            MobileVideoMoreSheet(
+                audioTrackCount = state.audioTracks.size,
+                subtitleTrackCount = state.subtitleTracks.size,
+                subtitlesDisabled = state.subtitlesDisabled,
+                playbackSpeed = state.playbackSpeed,
+                resizeOption = resizeOption,
+                sleepTimerLabel = state.sleepTimer.formatShortLabel().ifBlank { "未开启" },
+                onOpenAudioTracks = { activeSheet = MobileVideoSheet.AUDIO_TRACKS },
+                onOpenSubtitles = { activeSheet = MobileVideoSheet.SUBTITLES },
+                onOpenSpeed = { activeSheet = MobileVideoSheet.SPEED },
+                onSelectResize = { mode ->
+                    resizeOption = mode
+                    showHud(mode.label)
+                },
+                onOpenSleepTimer = { activeSheet = MobileVideoSheet.SLEEP_TIMER },
+                onDismiss = { activeSheet = MobileVideoSheet.NONE }
+            )
+        }
         MobileVideoSheet.AUDIO_TRACKS -> {
             MobileTrackPickerSheet(
                 title = "内嵌音轨",
@@ -729,10 +767,189 @@ private fun VideoActionChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
         ) {
-            Icon(imageVector = icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
-            Text(text = label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Icon(imageVector = icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MobileVideoMoreSheet(
+    audioTrackCount: Int,
+    subtitleTrackCount: Int,
+    subtitlesDisabled: Boolean,
+    playbackSpeed: Float,
+    resizeOption: MobileVideoResize,
+    sleepTimerLabel: String,
+    onOpenAudioTracks: () -> Unit,
+    onOpenSubtitles: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onSelectResize: (MobileVideoResize) -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(text = "播放选项", style = MaterialTheme.typography.titleLarge)
+
+            MoreMenuActionRow(
+                icon = Icons.Rounded.Audiotrack,
+                title = "内嵌音轨",
+                value = if (audioTrackCount > 0) "$audioTrackCount 条可用" else "无可选轨道",
+                onClick = onOpenAudioTracks
+            )
+            MoreMenuActionRow(
+                icon = Icons.Rounded.Subtitles,
+                title = "内嵌字幕",
+                value = when {
+                    subtitleTrackCount == 0 -> "无内嵌字幕"
+                    subtitlesDisabled -> "已关闭"
+                    else -> "$subtitleTrackCount 条可用"
+                },
+                onClick = onOpenSubtitles
+            )
+            MoreMenuActionRow(
+                icon = Icons.Rounded.Speed,
+                title = "播放倍速",
+                value = "${playbackSpeed}x",
+                onClick = onOpenSpeed
+            )
+            MoreMenuActionRow(
+                icon = Icons.Rounded.Bedtime,
+                title = "睡眠定时",
+                value = sleepTimerLabel,
+                onClick = onOpenSleepTimer
+            )
+
+            // Inline aspect-ratio selector for 1-tap switching inside the More menu
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AspectRatio,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(text = "画面比例", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        MobileVideoResize.entries.forEach { option ->
+                            val selected = option == resizeOption
+                            Surface(
+                                onClick = { onSelectResize(option) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerLowest,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreMenuActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
