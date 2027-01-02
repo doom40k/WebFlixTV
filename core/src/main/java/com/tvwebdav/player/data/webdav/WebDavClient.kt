@@ -44,21 +44,66 @@ class WebDavClient {
     suspend fun testConnection(server: WebDavServer): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val client = buildClient(server = server, isImagePool = false)
-            val targetUrl = server.originUrl.trimEnd('/') + WebDavUrlEncoder.encodePath(server.rootPath)
-            val request = Request.Builder()
-                .url(targetUrl)
-                .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE))
-                .header("Depth", "0")
-                .build()
+            val encodedPath = WebDavUrlEncoder.encodePath(server.rootPath)
+            val primaryUrl = server.originUrl.trimEnd('/') + encodedPath
+            val trimmedUrl = if (primaryUrl.endsWith("/") && server.rootPath != "/") {
+                primaryUrl.trimEnd('/')
+            } else {
+                null
+            }
 
-            client.newCall(request).execute().use { response ->
-                when (response.code) {
-                    in 200..299 -> Result.success(Unit)
-                    401 -> Result.failure(IOException("认证失败 (401)：请检查用户名或密码"))
-                    403 -> Result.failure(IOException("无权访问该目录 (403)"))
-                    404 -> Result.failure(IOException("路径不存在 (404)：请检查 WebDAV 地址"))
-                    else -> Result.failure(IOException("服务器返回异常状态码: HTTP ${response.code}"))
+            // Start with Depth: 1 (identical to listDirectory) so any server that can browse
+            // directories passes immediately, then try Depth: 0, non-trailing-slash, and empty-body variants.
+            val attempts = buildList {
+                add(PropfindAttempt(primaryUrl, "1", sendXmlBody = true))
+                add(PropfindAttempt(primaryUrl, "0", sendXmlBody = true))
+                if (trimmedUrl != null) {
+                    add(PropfindAttempt(trimmedUrl, "1", sendXmlBody = true))
+                    add(PropfindAttempt(trimmedUrl, "0", sendXmlBody = true))
                 }
+                add(PropfindAttempt(primaryUrl, "1", sendXmlBody = false))
+                if (trimmedUrl != null) {
+                    add(PropfindAttempt(trimmedUrl, "1", sendXmlBody = false))
+                }
+            }
+
+            var lastCode = 0
+            var lastFinalUrl = primaryUrl
+            var lastAllowHeader: String? = null
+            for (attempt in attempts) {
+                val body = if (attempt.sendXmlBody) {
+                    PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE)
+                } else {
+                    null
+                }
+                val request = Request.Builder()
+                    .url(attempt.url)
+                    .method("PROPFIND", body)
+                    .header("Depth", attempt.depth)
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    lastCode = response.code
+                    lastFinalUrl = response.request.url.toString()
+                    lastAllowHeader = response.header("Allow")
+                    when (response.code) {
+                        in 200..299 -> return@withContext Result.success(Unit)
+                        401 -> return@withContext Result.failure(IOException("认证失败 (401)：请检查用户名或密码"))
+                        403 -> return@withContext Result.failure(IOException("无权访问该目录 (403)：请检查该账号的 WebDAV 读取权限"))
+                        404 -> return@withContext Result.failure(IOException("路径不存在 (404)：$lastFinalUrl"))
+                        400, 405, 501 -> { /* Retry next compatible PROPFIND variant */ }
+                        else -> return@withContext Result.failure(IOException("服务器返回异常状态码: HTTP ${response.code}"))
+                    }
+                }
+            }
+
+            if (lastCode == 405) {
+                val allowSuffix = lastAllowHeader?.takeIf { it.isNotBlank() }?.let { "，允许方法: $it" }.orEmpty()
+                Result.failure(
+                    IOException("服务器拒绝 PROPFIND 请求 (HTTP 405) · 请求地址: $lastFinalUrl$allowSuffix。请确认路径后缀（如 /dav）正确且服务端已开启 WebDAV")
+                )
+            } else {
+                Result.failure(IOException("服务器返回异常状态码: HTTP $lastCode ($lastFinalUrl)"))
             }
         } catch (e: Exception) {
             Result.failure(IOException("连接失败: ${e.localizedMessage ?: e.javaClass.simpleName}", e))
@@ -71,35 +116,51 @@ class WebDavClient {
     ): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
         try {
             val normalizedPath = WebDavServer.ensureDirectorySlashes(directoryPath)
-            val targetUrl = server.originUrl.trimEnd('/') + WebDavUrlEncoder.encodePath(normalizedPath)
+            val primaryUrl = server.originUrl.trimEnd('/') + WebDavUrlEncoder.encodePath(normalizedPath)
+            val candidateUrls = buildList {
+                add(primaryUrl)
+                if (primaryUrl.endsWith("/") && normalizedPath != "/") {
+                    add(primaryUrl.trimEnd('/'))
+                }
+            }
             val client = getStreamingClient(server)
 
-            val request = Request.Builder()
-                .url(targetUrl)
-                .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE))
-                .header("Depth", "1")
-                .build()
+            var lastFailure: IOException? = null
+            for ((index, targetUrl) in candidateUrls.withIndex()) {
+                val request = Request.Builder()
+                    .url(targetUrl)
+                    .method("PROPFIND", PROPFIND_BODY.toRequestBody(XML_MEDIA_TYPE))
+                    .header("Depth", "1")
+                    .build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val reason = when (response.code) {
-                        401 -> "认证失败 (401)，请检查服务器账号密码"
-                        403 -> "没有读取该目录的权限 (403)"
-                        404 -> "目录不存在 (404)"
-                        else -> "目录加载失败 (HTTP ${response.code})"
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val bodyStream = response.body?.byteStream()
+                            ?: return@withContext Result.success(emptyList())
+
+                        val items = WebDavXmlParser.parsePropfindResponse(
+                            inputStream = bodyStream,
+                            server = server,
+                            requestedDirectoryPath = normalizedPath
+                        )
+                        return@withContext Result.success(items)
                     }
-                    return@withContext Result.failure(IOException(reason))
+                    if (response.code == 405 && index < candidateUrls.lastIndex) {
+                        // Retry without trailing slash
+                    } else {
+                        val reason = when (response.code) {
+                            401 -> "认证失败 (401)，请检查服务器账号密码"
+                            403 -> "没有读取该目录的权限 (403)"
+                            404 -> "目录不存在 (404)"
+                            405 -> "目录不支持 WebDAV (HTTP 405)：${response.request.url}"
+                            else -> "目录加载失败 (HTTP ${response.code})"
+                        }
+                        lastFailure = IOException(reason)
+                        return@withContext Result.failure(lastFailure!!)
+                    }
                 }
-                val bodyStream = response.body?.byteStream()
-                    ?: return@withContext Result.success(emptyList())
-
-                val items = WebDavXmlParser.parsePropfindResponse(
-                    inputStream = bodyStream,
-                    server = server,
-                    requestedDirectoryPath = normalizedPath
-                )
-                Result.success(items)
             }
+            Result.failure(lastFailure ?: IOException("无法读取目录"))
         } catch (e: Exception) {
             Result.failure(IOException("无法读取目录: ${e.localizedMessage ?: "网络异常"}", e))
         }
@@ -139,6 +200,12 @@ class WebDavClient {
     private fun clientCacheKey(server: WebDavServer): String {
         return "${server.id}|${server.normalizedBaseUrl}|${server.username}|${server.password.hashCode()}|${server.trustSelfSignedCert}"
     }
+
+    private data class PropfindAttempt(
+        val url: String,
+        val depth: String,
+        val sendXmlBody: Boolean
+    )
 
     companion object {
         private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()

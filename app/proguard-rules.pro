@@ -1,8 +1,7 @@
-# Keep Room entities and DAOs
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
--dontwarn androidx.room.paging.**
+# Keep TV application & activities
+-keep class com.tvwebdav.player.TvWebDavApp { *; }
+-keep class com.tvwebdav.player.MainActivity { *; }
 
-# OkHttp
--dontwarn okhttp3.**
--dontwarn okio.**
+# Keep ZXing QR encoder internals
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**

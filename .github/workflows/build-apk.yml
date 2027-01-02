@@ -1,4 +1,4 @@
-name: Build WebFlix TV & Mobile APKs
+name: Build WebFlix TV & Mobile Release APKs
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    name: Test Core & Assemble TV + Mobile APKs
+    name: Test Core & Assemble Signed Release APKs
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,11 +27,28 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run unit tests & build TV + Mobile Debug APKs
+      - name: Decode Release Keystore from Secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/webflix-release.jks
+            echo "Release keystore decoded successfully."
+          else
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+
+      - name: Run unit tests & build signed TV + Mobile Release APKs
+        env:
+          ANDROID_KEYSTORE_FILE: /tmp/webflix-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -o pipefail
           yes | "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          if ! gradle :core:testDebugUnitTest :app:assembleDebug :mobile:assembleDebug --no-daemon 2>&1 | tee build.log; then
+          if ! gradle :core:testDebugUnitTest :app:assembleRelease :mobile:assembleRelease --no-daemon 2>&1 | tee build.log; then
             SUMMARY=$(awk '/^e: / || /What went wrong:/,/^$/' build.log | head -n 50 | sed ':a;N;$!ba;s/\n/%0A/g')
             if [ -z "$SUMMARY" ]; then
               SUMMARY=$(tail -n 40 build.log | sed ':a;N;$!ba;s/\n/%0A/g')
@@ -40,36 +57,44 @@ jobs:
             exit 1
           fi
 
-      - name: Upload TV Debug APK artifact
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f /tmp/webflix-release.jks
+
+      - name: Upload TV Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WebFlixTV-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: WebFlixTV-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Upload Mobile Debug APK artifact
+      - name: Upload Mobile Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WebFlixMobile-debug-apk
-          path: mobile/build/outputs/apk/debug/mobile-debug.apk
+          name: WebFlixMobile-release-apk
+          path: mobile/build/outputs/apk/release/mobile-release.apk
           if-no-files-found: error
 
-      - name: Publish direct TV & Mobile APKs to GitHub Release (latest)
+      - name: Publish direct signed Release APKs to GitHub Release (latest)
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk WebFlixTV-debug.apk
-          cp mobile/build/outputs/apk/debug/mobile-debug.apk WebFlixMobile-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk WebFlixTV-release.apk
+          cp mobile/build/outputs/apk/release/mobile-release.apk WebFlixMobile-release.apk
           SHORT_SHA="${GITHUB_SHA::7}"
           cat <<EOF > release_notes.md
-          自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，直接点击下方对应设备的 APK 下载安装（无需解压）：
-          - **WebFlixTV-debug.apk**：Android TV 电视端
-          - **WebFlixMobile-debug.apk**：Android 手机端（浅色 Material 3 + 后台听音 + 睡眠定时）
+          自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，已开启 R8 代码优化与正式签名，直接点击下方对应设备的 APK 下载安装（无需解压）：
+          - **WebFlixTV-release.apk**：Android TV 电视端正式版
+          - **WebFlixMobile-release.apk**：Android 手机端正式版（浅色 Material 3 + 后台听音 + 睡眠定时）
+
+          > 提示：若此前安装过 Debug 版，请先卸载旧的 Debug 版再安装 Release 正式版；此后所有 Release 版本均可直接覆盖升级。
           EOF
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --clobber
-            gh release edit latest --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
+            gh release delete-asset latest WebFlixTV-debug.apk --yes >/dev/null 2>&1 || true
+            gh release delete-asset latest WebFlixMobile-debug.apk --yes >/dev/null 2>&1 || true
+            gh release upload latest WebFlixTV-release.apk WebFlixMobile-release.apk --clobber
+            gh release edit latest --title "WebFlix TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           else
-            gh release create latest WebFlixTV-debug.apk WebFlixMobile-debug.apk --title "WebFlix TV & Mobile Latest (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
+            gh release create latest WebFlixTV-release.apk WebFlixMobile-release.apk --title "WebFlix TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           fi

@@ -257,7 +257,15 @@ class ServerViewModel(
     }
 
     private fun buildCandidate(state: ServerFormState): WebDavServer? {
-        val url = state.baseUrl.trim()
+        var url = state.baseUrl
+            .replace("\u200B", "")
+            .replace("\uFEFF", "")
+            .replace('：', ':')
+            .replace('／', '/')
+            .trim()
+        // Fix accidental paste into pre-filled "http://" field (e.g. "http://http://..." or "http://https://...")
+        url = url.replace(Regex("^(?i)https?://(https?://)"), "$1")
+
         if (!url.startsWith("http://", ignoreCase = true) &&
             !url.startsWith("https://", ignoreCase = true)
         ) {
