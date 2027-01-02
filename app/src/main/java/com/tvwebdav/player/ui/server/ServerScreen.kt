@@ -599,9 +599,10 @@ private fun LanQrInputPanel(
             )
         }
 
-        if (lanState.qrUrl != null) {
+        val qrUrl = lanState.qrUrl
+        if (qrUrl != null) {
             QrCodeView(
-                content = lanState.qrUrl,
+                content = qrUrl,
                 size = 168.dp
             )
 
