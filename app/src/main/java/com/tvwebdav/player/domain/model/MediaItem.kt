@@ -7,6 +7,7 @@ import java.util.Locale
 enum class MediaType {
     FOLDER,
     VIDEO,
+    AUDIO,
     IMAGE,
     OTHER
 }
@@ -26,10 +27,24 @@ data class MediaItem(
     val displayNameWithoutExt: String
         get() = if (type == MediaType.FOLDER) name else name.substringBeforeLast('.', name)
 
+    val isLosslessAudio: Boolean
+        get() = type == MediaType.AUDIO && extension in LOSSLESS_AUDIO_EXTENSIONS
+
     companion object {
         private val VIDEO_EXTENSIONS = setOf(
             "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm",
             "m4v", "ts", "m2ts", "mts", "3gp", "mpg", "mpeg", "rmvb", "ogv"
+        )
+
+        private val AUDIO_EXTENSIONS = setOf(
+            // Common formats
+            "mp3", "aac", "m4a", "ogg", "oga", "opus", "amr", "mp2", "weba", "mka",
+            // Common lossless / hi-res & surround audio formats
+            "flac", "wav", "alac", "ac3", "eac3", "dts"
+        )
+
+        private val LOSSLESS_AUDIO_EXTENSIONS = setOf(
+            "flac", "wav", "alac"
         )
 
         private val IMAGE_EXTENSIONS = setOf(
@@ -40,10 +55,12 @@ data class MediaItem(
             if (isCollection) return MediaType.FOLDER
             val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
             if (ext in VIDEO_EXTENSIONS) return MediaType.VIDEO
+            if (ext in AUDIO_EXTENSIONS) return MediaType.AUDIO
             if (ext in IMAGE_EXTENSIONS) return MediaType.IMAGE
             val mime = mimeType?.lowercase(Locale.ROOT).orEmpty()
             return when {
                 mime.startsWith("video/") -> MediaType.VIDEO
+                mime.startsWith("audio/") -> MediaType.AUDIO
                 mime.startsWith("image/") -> MediaType.IMAGE
                 else -> MediaType.OTHER
             }

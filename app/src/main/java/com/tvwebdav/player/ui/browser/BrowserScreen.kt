@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -96,6 +97,7 @@ import kotlinx.coroutines.delay
 fun BrowserScreen(
     viewModel: BrowserViewModel,
     onOpenVideo: (MediaItem, List<MediaItem>) -> Unit,
+    onOpenAudio: (MediaItem, List<MediaItem>) -> Unit,
     onOpenImage: (MediaItem, List<MediaItem>) -> Unit,
     onSwitchServer: () -> Unit
 ) {
@@ -204,6 +206,9 @@ fun BrowserScreen(
             MediaType.VIDEO -> {
                 onOpenVideo(item, viewModel.getSiblingVideos())
             }
+            MediaType.AUDIO -> {
+                onOpenAudio(item, viewModel.getSiblingAudios())
+            }
             MediaType.IMAGE -> {
                 onOpenImage(item, viewModel.getSiblingImages())
             }
@@ -285,7 +290,7 @@ fun BrowserScreen(
                 uiState.items.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "当前目录没有可播放的视频或图片",
+                            text = "当前目录没有可播放的视频、音乐或图片",
                             color = NetflixColors.TextSecondary,
                             fontSize = 17.sp
                         )
@@ -494,15 +499,16 @@ private fun HeroPreviewBanner(
             .height(66.dp)
             .background(NetflixColors.Background)
     ) {
-        // Subtle atmospheric backdrop on right edge
-        if (backdropItem != null && backdropItem.type == MediaType.IMAGE) {
+        // Subtle atmospheric backdrop on right edge (image thumbnail or embedded audio cover art)
+        if (backdropItem != null && (backdropItem.type == MediaType.IMAGE || backdropItem.type == MediaType.AUDIO)) {
             AsyncImage(
                 model = WebDavImageModel(
                     server = server,
                     url = backdropItem.fullUrl,
                     lastModifiedMillis = backdropItem.lastModifiedMillis,
                     sizeBytes = backdropItem.sizeBytes,
-                    isThumbnail = true
+                    isThumbnail = true,
+                    isAudioCover = backdropItem.type == MediaType.AUDIO
                 ),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -568,6 +574,11 @@ private fun HeroPreviewBanner(
                     val (badgeText, badgeColor) = when (focusedItem.type) {
                         MediaType.FOLDER -> "文件夹" to Color(0xFF3A3A3A)
                         MediaType.VIDEO -> "视频 · ${focusedItem.extension.uppercase()}" to NetflixColors.Red
+                        MediaType.AUDIO -> if (focusedItem.isLosslessAudio) {
+                            "无损音乐 · ${focusedItem.extension.uppercase()}" to Color(0xFFB36B12)
+                        } else {
+                            "音乐 · ${focusedItem.extension.uppercase()}" to Color(0xFF7A2863)
+                        }
                         MediaType.IMAGE -> "图片 · ${focusedItem.extension.uppercase()}" to Color(0xFF1E5E3A)
                         MediaType.OTHER -> "文件" to Color(0xFF3A3A3A)
                     }
@@ -783,6 +794,53 @@ private fun MediaPosterCard(
                         )
                     }
                 }
+                MediaType.AUDIO -> {
+                    var coverLoadAllowed by remember(item.path) { mutableStateOf(allowNetworkThumbs) }
+                    LaunchedEffect(allowNetworkThumbs) {
+                        if (allowNetworkThumbs) coverLoadAllowed = true
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = if (item.isLosslessAudio) {
+                                        listOf(Color(0xFF2C1F0E), Color(0xFF161414))
+                                    } else {
+                                        listOf(Color(0xFF261428), Color(0xFF161418))
+                                    }
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = when {
+                                isFocused && item.isLosslessAudio -> Color(0xFFF2B649)
+                                isFocused -> Color(0xFFE08AD8)
+                                else -> Color(0xFF8A8A8A)
+                            },
+                            modifier = Modifier.size(42.dp)
+                        )
+                    }
+                    if (coverLoadAllowed) {
+                        AsyncImage(
+                            model = WebDavImageModel(
+                                server = server,
+                                url = item.fullUrl,
+                                lastModifiedMillis = item.lastModifiedMillis,
+                                sizeBytes = item.sizeBytes,
+                                isThumbnail = true,
+                                isAudioCover = true
+                            ),
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
                 MediaType.FOLDER, MediaType.OTHER -> {
                     Box(
                         modifier = Modifier
@@ -815,12 +873,19 @@ private fun MediaPosterCard(
                 val tag = when (item.type) {
                     MediaType.FOLDER -> "目录"
                     MediaType.VIDEO -> item.extension.uppercase().ifEmpty { "VIDEO" }
+                    MediaType.AUDIO -> item.extension.uppercase().ifEmpty { "AUDIO" }
                     MediaType.IMAGE -> item.extension.uppercase().ifEmpty { "IMG" }
                     MediaType.OTHER -> ""
                 }
+                val tagColor = when {
+                    item.type == MediaType.VIDEO -> NetflixColors.Red
+                    item.type == MediaType.AUDIO && item.isLosslessAudio -> Color(0xFFF2B649)
+                    item.type == MediaType.AUDIO -> Color(0xFFE08AD8)
+                    else -> NetflixColors.TextSecondary
+                }
                 Text(
                     text = tag,
-                    color = if (item.type == MediaType.VIDEO) NetflixColors.Red else NetflixColors.TextSecondary,
+                    color = tagColor,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -999,6 +1064,37 @@ private fun MediaListRow(
                             tint = if (isFocused) NetflixColors.Red else NetflixColors.TextSecondary,
                             modifier = Modifier.size(26.dp)
                         )
+                    }
+                    MediaType.AUDIO -> {
+                        var coverLoadAllowed by remember(item.path) { mutableStateOf(allowNetworkThumbs) }
+                        LaunchedEffect(allowNetworkThumbs) {
+                            if (allowNetworkThumbs) coverLoadAllowed = true
+                        }
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = when {
+                                isFocused && item.isLosslessAudio -> Color(0xFFF2B649)
+                                isFocused -> Color(0xFFE08AD8)
+                                else -> NetflixColors.TextSecondary
+                            },
+                            modifier = Modifier.size(24.dp)
+                        )
+                        if (coverLoadAllowed) {
+                            AsyncImage(
+                                model = WebDavImageModel(
+                                    server = server,
+                                    url = item.fullUrl,
+                                    lastModifiedMillis = item.lastModifiedMillis,
+                                    sizeBytes = item.sizeBytes,
+                                    isThumbnail = true,
+                                    isAudioCover = true
+                                ),
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                     MediaType.FOLDER, MediaType.OTHER -> {
                         Icon(

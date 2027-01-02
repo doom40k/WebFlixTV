@@ -13,6 +13,7 @@ import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
+import com.tvwebdav.player.data.audio.AudioCoverExtractor
 import com.tvwebdav.player.data.webdav.WebDavClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class WebDavImageKeyer : Keyer<WebDavImageModel> {
@@ -38,17 +40,20 @@ class WebDavImageKeyer : Keyer<WebDavImageModel> {
 }
 
 /**
- * High-performance, anti-freeze Coil 3 fetcher engineered specifically for 20MB-40MB LAN photos on Android TV:
+ * High-performance, anti-freeze Coil 3 fetcher engineered specifically for 20MB-40MB LAN photos
+ * and large 50MB-500MB lossless audio libraries on Android TV:
  *
  * 1. Disk Cache Fast Path: ~25KB compact RGB_565 JPEG thumbnails load in < 2ms with zero network traffic.
  * 2. EXIF Range Fast Path (192KB vs 40MB!): For large JPEGs (> 512KB), fetches ONLY the first 192KB
  *    via HTTP Range header and extracts the embedded EXIF thumbnail + rotation directly in memory —
  *    eliminating 99.5% of network traffic and disk thrashing.
- * 3. Strict Coroutine Semaphores: Caps thumbnail downloads to 2 concurrent (fixing OkHttp sync execute()
+ * 3. Audio Cover Range-Only Path (<=512KB): For audio files, reads at most the first 512KB via HTTP
+ *    Range to extract embedded FLAC/MP3/M4A cover art and NEVER falls back to full audio download.
+ * 4. Strict Coroutine Semaphores: Caps thumbnail downloads to 2 concurrent (fixing OkHttp sync execute()
  *    bypassing Dispatcher limits) and reserves a dedicated lane for full-screen ImageViewer requests.
- * 4. Low-Priority Serial Heavy Decoding: Runs large BitmapFactory decodes one at a time on a
+ * 5. Low-Priority Serial Heavy Decoding: Runs large BitmapFactory decodes one at a time on a
  *    THREAD_PRIORITY_BACKGROUND thread so the TV UI & D-pad navigation stay locked at 60fps.
- * 5. Instant Coroutine Cancellation: Hooks Job cancellation directly to OkHttp Call.cancel() and checks
+ * 6. Instant Coroutine Cancellation: Hooks Job cancellation directly to OkHttp Call.cancel() and checks
  *    ensureActive() per 64KB chunk so scrolling or pressing BACK aborts huge downloads immediately.
  */
 class WebDavImageFetcher(
@@ -62,7 +67,7 @@ class WebDavImageFetcher(
         val cacheKey = data.cacheKey()
 
         // Tier 1: Local compact thumbnail cache hit (no semaphore needed — instant local I/O)
-        if (data.isThumbnail) {
+        if (data.isThumbnail || data.isAudioCover) {
             val cachedBitmap = withContext(Dispatchers.IO) {
                 val cachedFile = thumbCache.getFile(cacheKey)
                 if (cachedFile.exists() && cachedFile.length() > 0L) {
@@ -92,14 +97,19 @@ class WebDavImageFetcher(
             }
         }
 
+        // Fast negative-hit exit for audio files previously probed to have no embedded cover art
+        if (data.isAudioCover && noAudioCoverCache.containsKey(cacheKey)) {
+            throw IOException("No embedded audio cover art (cached): ${data.url}")
+        }
+
         // Gate concurrent network work: thumbnails capped to 2; full-screen viewer gets its own priority lane
-        val netSemaphore = if (data.isThumbnail) thumbnailNetSemaphore else fullImageNetSemaphore
+        val netSemaphore = if (data.isThumbnail || data.isAudioCover) thumbnailNetSemaphore else fullImageNetSemaphore
 
         return netSemaphore.withPermit {
             currentCoroutineContext().ensureActive()
 
             // Re-check disk cache after acquiring permit in case an identical request just populated it
-            if (data.isThumbnail) {
+            if (data.isThumbnail || data.isAudioCover) {
                 val hitAfterWait = withContext(Dispatchers.IO) {
                     val f = thumbCache.getFile(cacheKey)
                     if (f.exists() && f.length() > 0L) {
@@ -116,6 +126,26 @@ class WebDavImageFetcher(
             }
 
             val client = webDavClient.getImageClient(data.server)
+
+            // Audio Cover Fast Path: strictly Range-limited (<= 512KB), NEVER downloads full audio file
+            if (data.isAudioCover) {
+                val coverBitmap = tryFetchAudioCover(client)
+                if (coverBitmap != null) {
+                    withContext(Dispatchers.IO) {
+                        writeCompactThumbnail(coverBitmap, thumbCache.getFile(cacheKey))
+                        thumbCache.recordWriteAndMaybeTrim()
+                    }
+                    return@withPermit ImageFetchResult(
+                        image = coverBitmap.asImage(),
+                        isSampled = true,
+                        dataSource = DataSource.NETWORK
+                    )
+                } else {
+                    if (noAudioCoverCache.size > 500) noAudioCoverCache.clear()
+                    noAudioCoverCache[cacheKey] = true
+                    throw IOException("No embedded audio cover art: ${data.url}")
+                }
+            }
 
             // Tier 2: HTTP Range (192KB) EXIF embedded thumbnail fast path for large JPEGs
             if (data.isThumbnail && isLikelyJpeg(data.url) &&
@@ -174,6 +204,48 @@ class WebDavImageFetcher(
             } finally {
                 tempFile.delete()
             }
+        }
+    }
+
+    /**
+     * Fetches at most [AUDIO_COVER_RANGE_BYTES] (512KB) via HTTP Range and extracts embedded
+     * FLAC / ID3v2 / M4A cover art in memory. Cancels immediately if server ignores Range.
+     */
+    private suspend fun tryFetchAudioCover(client: OkHttpClient): Bitmap? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(data.url)
+            .header("Range", "bytes=0-${AUDIO_COVER_RANGE_BYTES - 1}")
+            .get()
+            .build()
+
+        val call = client.newCall(request)
+        val completionHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+            call.cancel()
+        }
+
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return@withContext null
+                val body = response.body ?: return@withContext null
+                val headerBytes = readUpToBytesCancellable(body.byteStream(), AUDIO_COVER_RANGE_BYTES)
+                if (response.code == 200) {
+                    call.cancel()
+                }
+                if (headerBytes.size < 32) return@withContext null
+
+                val coverBytes = AudioCoverExtractor.extractCoverBytes(headerBytes) ?: return@withContext null
+                decodeDownsampledByteArray(
+                    bytes = coverBytes,
+                    reqWidth = data.targetWidthPx,
+                    reqHeight = data.targetHeightPx
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            completionHandle?.dispose()
         }
     }
 
@@ -409,8 +481,12 @@ class WebDavImageFetcher(
     }
 
     companion object {
-        private const val EXIF_RANGE_BYTES = 192 * 1024 // 192 KB header probe
+        private const val EXIF_RANGE_BYTES = 192 * 1024 // 192 KB JPEG header probe
+        private const val AUDIO_COVER_RANGE_BYTES = 512 * 1024 // 512 KB audio metadata/cover header probe
         private const val EXIF_PROBE_MIN_FILE_BYTES = 512L * 1024L // Skip Range probe for small <512KB files
+
+        // Negative-hit memory cache so audio files without embedded cover art are never re-probed
+        private val noAudioCoverCache = ConcurrentHashMap<String, Boolean>()
 
         // Strict concurrency ceilings so opening a folder with 50x 30MB photos NEVER saturates TV CPU/flash
         private val thumbnailNetSemaphore = Semaphore(permits = 2)

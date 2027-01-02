@@ -289,6 +289,10 @@ class BrowserViewModel(
         return _uiState.value.items.filter { it.type == MediaType.VIDEO }
     }
 
+    fun getSiblingAudios(): List<MediaItem> {
+        return _uiState.value.items.filter { it.type == MediaType.AUDIO }
+    }
+
     fun getSiblingImages(): List<MediaItem> {
         return _uiState.value.items.filter { it.type == MediaType.IMAGE }
     }

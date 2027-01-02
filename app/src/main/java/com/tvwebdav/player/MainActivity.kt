@@ -33,6 +33,7 @@ import com.tvwebdav.player.domain.model.MediaItem
 import com.tvwebdav.player.domain.model.WebDavServer
 import com.tvwebdav.player.ui.browser.BrowserScreen
 import com.tvwebdav.player.ui.browser.BrowserViewModel
+import com.tvwebdav.player.ui.player.AudioPlayerScreen
 import com.tvwebdav.player.ui.player.VideoPlayerScreen
 import com.tvwebdav.player.ui.server.ServerScreen
 import com.tvwebdav.player.ui.server.ServerViewModel
@@ -47,6 +48,11 @@ private sealed interface AppRoute {
     data object Servers : AppRoute
     data class Browser(val server: WebDavServer) : AppRoute
     data class VideoPlayer(
+        val server: WebDavServer,
+        val playlist: List<MediaItem>,
+        val startIndex: Int
+    ) : AppRoute
+    data class AudioPlayer(
         val server: WebDavServer,
         val playlist: List<MediaItem>,
         val startIndex: Int
@@ -162,6 +168,15 @@ private fun WebFlixTvAppHost(container: AppContainer) {
                             startIndex = idx
                         )
                     },
+                    onOpenAudio = { selected, siblingAudios ->
+                        val list = siblingAudios.ifEmpty { listOf(selected) }
+                        val idx = list.indexOfFirst { it.path == selected.path }.coerceAtLeast(0)
+                        route = AppRoute.AudioPlayer(
+                            server = current.server,
+                            playlist = list,
+                            startIndex = idx
+                        )
+                    },
                     onOpenImage = { selected, siblingImages ->
                         val list = siblingImages.ifEmpty { listOf(selected) }
                         val idx = list.indexOfFirst { it.path == selected.path }.coerceAtLeast(0)
@@ -179,6 +194,21 @@ private fun WebFlixTvAppHost(container: AppContainer) {
 
             is AppRoute.VideoPlayer -> {
                 VideoPlayerScreen(
+                    container = container,
+                    server = current.server,
+                    playlist = current.playlist,
+                    initialIndex = current.startIndex,
+                    onExit = { lastPlayedPath ->
+                        if (lastPlayedPath.isNotBlank()) {
+                            browserViewModel.syncFocusToItem(lastPlayedPath)
+                        }
+                        route = AppRoute.Browser(current.server)
+                    }
+                )
+            }
+
+            is AppRoute.AudioPlayer -> {
+                AudioPlayerScreen(
                     container = container,
                     server = current.server,
                     playlist = current.playlist,

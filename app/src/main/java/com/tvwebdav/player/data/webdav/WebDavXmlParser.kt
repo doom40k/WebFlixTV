@@ -169,7 +169,7 @@ object WebDavXmlParser {
         if (resolvedName.isBlank()) return null
 
         val mediaType = MediaItem.detectType(resolvedName, effectiveIsCollection, contentType)
-        // Only expose folders, videos, and images in our TV media browser
+        // Only expose folders, videos, audio tracks, and images in our TV media browser
         if (mediaType == MediaType.OTHER) return null
 
         val fullUrl = buildFullUrl(server, rawHref, canonicalPath)

@@ -17,17 +17,31 @@ data class WebDavImageModel(
     val lastModifiedMillis: Long,
     val isThumbnail: Boolean,
     val sizeBytes: Long = 0L,
-    val targetWidthPx: Int = if (isThumbnail) STANDARD_THUMB_WIDTH else FULL_MAX_WIDTH,
-    val targetHeightPx: Int = if (isThumbnail) STANDARD_THUMB_HEIGHT else FULL_MAX_HEIGHT
+    val isAudioCover: Boolean = false,
+    val targetWidthPx: Int = when {
+        isAudioCover -> AUDIO_COVER_THUMB_SIZE
+        isThumbnail -> STANDARD_THUMB_WIDTH
+        else -> FULL_MAX_WIDTH
+    },
+    val targetHeightPx: Int = when {
+        isAudioCover -> AUDIO_COVER_THUMB_SIZE
+        isThumbnail -> STANDARD_THUMB_HEIGHT
+        else -> FULL_MAX_HEIGHT
+    }
 ) {
     fun cacheKey(): String {
-        val mode = if (isThumbnail) "thumb" else "full"
+        val mode = when {
+            isAudioCover -> "audio_cover"
+            isThumbnail -> "thumb"
+            else -> "full"
+        }
         return "${server.id}|$mode|${targetWidthPx}x${targetHeightPx}|$lastModifiedMillis|$url"
     }
 
     companion object {
         const val STANDARD_THUMB_WIDTH = 360
         const val STANDARD_THUMB_HEIGHT = 202
+        const val AUDIO_COVER_THUMB_SIZE = 360
         const val FULL_MAX_WIDTH = 1920
         const val FULL_MAX_HEIGHT = 1080
     }
