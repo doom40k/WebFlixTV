@@ -632,14 +632,19 @@ fun MobileVideoPlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (isCompactPortrait) {
-                                VideoActionChip(
-                                    icon = Icons.Rounded.MoreHoriz,
-                                    label = "更多",
+                                IconButton(
                                     onClick = {
                                         activeSheet = MobileVideoSheet.MORE_OPTIONS
                                         controlsTouchTick++
                                     }
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreHoriz,
+                                        contentDescription = "更多选项",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
                             } else {
                                 VideoActionChip(
                                     icon = Icons.Rounded.Audiotrack,
