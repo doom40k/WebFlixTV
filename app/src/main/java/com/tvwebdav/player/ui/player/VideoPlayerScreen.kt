@@ -74,6 +74,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -85,6 +86,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
@@ -352,6 +354,14 @@ fun VideoPlayerScreen(
                 bufferedPositionMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                 val dur = exoPlayer.duration
                 if (dur > 0L) durationMs = dur
+            }
+            if ((audioTracks.isEmpty() || subtitleTracks.isEmpty()) &&
+                exoPlayer.currentTracks.groups.isNotEmpty()
+            ) {
+                val latestAudio = extractTracks(exoPlayer.currentTracks, C.TRACK_TYPE_AUDIO)
+                val latestSubs = extractTracks(exoPlayer.currentTracks, C.TRACK_TYPE_TEXT)
+                if (latestAudio.size != audioTracks.size) audioTracks = latestAudio
+                if (latestSubs.size != subtitleTracks.size) subtitleTracks = latestSubs
             }
             tick++
             if (tick % 20 == 0 && exoPlayer.isPlaying) {
@@ -1328,19 +1338,22 @@ private fun buildTvExoPlayer(
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
         .build()
 
+    val trackSelector = DefaultTrackSelector(context).apply {
+        parameters = buildUponParameters()
+            .setExceedAudioConstraintsIfNecessary(true)
+            .setExceedRendererCapabilitiesIfNecessary(true)
+            .setSelectUndeterminedTextLanguage(true)
+            .build()
+    }
+
     return ExoPlayer.Builder(context, renderersFactory)
+        .setTrackSelector(trackSelector)
         .setLoadControl(loadControl)
         .setMediaSourceFactory(mediaSourceFactory)
         .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setHandleAudioBecomingNoisy(true)
         .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         .build()
-        .apply {
-            trackSelectionParameters = trackSelectionParameters
-                .buildUpon()
-                .setExceedAudioConstraintsIfNecessary(true)
-                .build()
-        }
 }
 
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
@@ -1348,9 +1361,17 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<EmbeddedTrackOpt
     val result = mutableListOf<EmbeddedTrackOption>()
     var counter = 1
     for ((groupIdx, group) in tracks.groups.withIndex()) {
-        if (group.type != trackType) continue
         for (i in 0 until group.length) {
             val format = group.getTrackFormat(i)
+            val mime = format.sampleMimeType
+            val matchesType = when {
+                group.type == trackType -> true
+                group.type == C.TRACK_TYPE_UNKNOWN && trackType == C.TRACK_TYPE_AUDIO -> MimeTypes.isAudio(mime)
+                group.type == C.TRACK_TYPE_UNKNOWN && trackType == C.TRACK_TYPE_TEXT -> MimeTypes.isText(mime)
+                else -> false
+            }
+            if (!matchesType) continue
+
             val supported = group.isTrackSupported(i)
             val langName = resolveLanguageDisplayName(format.language)
             val title = buildString {
