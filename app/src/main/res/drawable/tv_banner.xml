@@ -1,25 +1,120 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="320dp"
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-    <!-- Netflix obsidian background -->
+
+    <!-- Deep obsidian gradient backdrop -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#1E1F26" />
+                <item android:offset="0.55" android:color="#141418" />
+                <item android:offset="1.0" android:color="#0C0C0F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Ambient crimson glow behind the left-aligned 3D cube -->
+    <path android:pathData="M88,18 A72,72 0 1,1 87.99,18 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="88"
+                android:centerY="90"
+                android:gradientRadius="72"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#4DE50914" />
+                <item android:offset="0.6" android:color="#18E50914" />
+                <item android:offset="1.0" android:color="#00E50914" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left 3D Isometric DavBox Cube (center = 88, 90; radius = 44) -->
+    <!-- Top face -->
+    <path android:pathData="M88,46 L126.1,68 L88,90 L49.9,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="54" android:startY="50" android:endX="122" android:endY="86" android:type="linear">
+                <item android:offset="0.0" android:color="#FF6E66" />
+                <item android:offset="1.0" android:color="#F42B2B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Left face -->
+    <path android:pathData="M49.9,68 L88,90 L88,134 L49.9,112 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="50" android:startY="72" android:endX="88" android:endY="132" android:type="linear">
+                <item android:offset="0.0" android:color="#C61722" />
+                <item android:offset="1.0" android:color="#800A14" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Right face -->
+    <path android:pathData="M88,90 L126.1,68 L126.1,112 L88,134 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="88" android:startY="72" android:endX="126" android:endY="130" android:type="linear">
+                <item android:offset="0.0" android:color="#E50914" />
+                <item android:offset="1.0" android:color="#A6101B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crisp bevel highlight -->
     <path
-        android:fillColor="#141414"
-        android:pathData="M0,0h320v180h-320z" />
-    <!-- Subtle red accent strip at bottom -->
-    <path
-        android:fillColor="#E50914"
-        android:pathData="M0,172h320v8h-320z" />
-    <!-- Play triangle badge -->
-    <path
-        android:fillColor="#E50914"
-        android:pathData="M126,52 L126,124 L196,88 Z" />
-    <!-- Subtle accent frame -->
-    <path
-        android:strokeColor="#2A2A2A"
-        android:strokeWidth="2"
         android:fillColor="#00000000"
-        android:pathData="M16,16h288v144h-288z" />
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M51,68.6 L88,90 L125,68.6 M88,90 L88,132.8" />
+    <!-- Centered Play glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M79.2,75.2 C77.4,74.2 75.2,75.5 75.2,77.6 L75.2,102.4 C75.2,104.5 77.4,105.8 79.2,104.8 L103.0,92.4 C104.9,91.4 104.9,88.6 103.0,87.6 Z" />
+
+    <!-- Right-side geometric vector wordmark: DAVBOX -->
+    <!-- D -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M150,72 h10 c8.5,0 14,5.4 14,14 s-5.5,14 -14,14 h-10 z M156.2,77.8 v16.4 h3.8 c4.8,0 7.8,-3.1 7.8,-8.2 s-3.0,-8.2 -7.8,-8.2 z" />
+    <!-- A -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M185.2,72 h6.6 l10.2,28 h-6.4 l-2.0,-5.8 h-10.2 l-2.0,5.8 h-6.4 z M185.2,89.0 h6.6 l-3.3,-9.8 z" />
+    <!-- V -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M201.5,72 h6.6 l5.9,19.4 l5.9,-19.4 h6.6 l-9.4,28 h-6.2 z" />
+    <!-- B -->
+    <path
+        android:fillColor="#FF5252"
+        android:fillType="evenOdd"
+        android:pathData="M231,72 h11.5 c5.6,0 9.0,2.8 9.0,7.2 c0,3.0 -1.8,5.2 -4.5,6.1 c3.4,0.8 5.5,3.2 5.5,6.7 c0,4.8 -3.8,8.0 -9.8,8.0 h-11.7 z M237.0,77.4 v6.0 h4.8 c2.3,0 3.6,-1.1 3.6,-3.0 c0,-1.9 -1.3,-3.0 -3.6,-3.0 z M237.0,88.2 v6.4 h5.4 c2.5,0 4.0,-1.2 4.0,-3.2 c0,-2.0 -1.5,-3.2 -4.0,-3.2 z" />
+    <!-- O -->
+    <path
+        android:fillColor="#FF5252"
+        android:fillType="evenOdd"
+        android:pathData="M269.5,71.4 c8.2,0 14.0,6.0 14.0,14.6 s-5.8,14.6 -14.0,14.6 s-14.0,-6.0 -14.0,-14.6 s5.8,-14.6 14.0,-14.6 z M269.5,77.4 c-4.5,0 -7.6,3.5 -7.6,8.6 s3.1,8.6 7.6,8.6 s7.6,-3.5 7.6,-8.6 s-3.1,-8.6 -7.6,-8.6 z" />
+    <!-- X -->
+    <path
+        android:fillColor="#FF5252"
+        android:pathData="M285.5,72 h7.0 l5.2,8.4 l5.2,-8.4 h7.0 l-8.6,13.6 l9.0,14.4 h-7.0 l-5.6,-9.0 l-5.6,9.0 h-7.0 l9.0,-14.4 z" />
+
+    <!-- Subtle bottom crimson accent bar -->
+    <path android:pathData="M150,112 h42 a2,2 0 0,1 0,4 h-42 a2,2 0 0,1 0,-4 z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="150" android:startY="114" android:endX="192" android:endY="114" android:type="linear">
+                <item android:offset="0.0" android:color="#FF6E66" />
+                <item android:offset="1.0" android:color="#E50914" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

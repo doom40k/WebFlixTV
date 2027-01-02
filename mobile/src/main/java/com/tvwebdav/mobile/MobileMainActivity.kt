@@ -202,7 +202,7 @@ private fun WebFlixMobileHost(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Text(
-                            text = "WebFlix",
+                            text = "DavBox",
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Black

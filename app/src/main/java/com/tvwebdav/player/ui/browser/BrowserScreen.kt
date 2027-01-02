@@ -346,7 +346,7 @@ private fun NetflixTopBar(
             .padding(horizontal = 28.dp, vertical = 6.dp)
     ) {
         Text(
-            text = "WEBFLIX",
+            text = "DAVBOX",
             color = NetflixColors.Red,
             fontSize = 16.sp,
             fontWeight = FontWeight.Black,

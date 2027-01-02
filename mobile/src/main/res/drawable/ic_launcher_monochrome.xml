@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean monochrome isometric cube outline for Android 13+ Material You themed icons -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,27 L77.4,40.5 L77.4,67.5 L54,81 L30.6,67.5 L30.6,40.5 Z" />
+    <!-- Centered solid rounded Play triangle -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M48.2,45.2 C47.1,44.6 45.8,45.4 45.8,46.6 L45.8,61.4 C45.8,62.6 47.1,63.4 48.2,62.8 L62.6,55.4 C63.8,54.8 63.8,53.2 62.6,52.6 Z" />
+</vector>

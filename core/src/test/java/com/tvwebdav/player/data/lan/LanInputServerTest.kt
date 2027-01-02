@@ -60,7 +60,7 @@ class LanInputServerTest {
             val pageConn = URL(info.url).openConnection() as HttpURLConnection
             assertEquals(200, pageConn.responseCode)
             val html = pageConn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            assertTrue(html.contains("WEBFLIX"))
+            assertTrue(html.contains("DAVBOX"))
             assertTrue(html.contains(info.token))
             pageConn.disconnect()
 

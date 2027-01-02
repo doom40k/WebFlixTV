@@ -471,29 +471,12 @@ fun MobileVideoPlayerScreen(
                     )
 
                     // Low-Power Background Audio-Only Mode button
-                    Surface(
-                        onClick = ::minimizeToAudioBackground,
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0x44FFFFFF)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Headphones,
-                                contentDescription = "后台听音",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "后台听音",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                    IconButton(onClick = ::minimizeToAudioBackground) {
+                        Icon(
+                            imageVector = Icons.Rounded.Headphones,
+                            contentDescription = "后台听音",
+                            tint = Color.White
+                        )
                     }
 
                     // Sleep Timer button

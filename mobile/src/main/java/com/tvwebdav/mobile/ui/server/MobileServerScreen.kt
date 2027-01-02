@@ -88,7 +88,7 @@ fun MobileServerScreen(
                 title = {
                     Column {
                         Text(
-                            text = "WebFlix",
+                            text = "DavBox",
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.primary
                         )

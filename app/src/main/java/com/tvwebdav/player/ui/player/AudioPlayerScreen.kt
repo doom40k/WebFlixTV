@@ -812,7 +812,7 @@ fun AudioPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "WEBFLIX MUSIC",
+                            text = "DAVBOX MUSIC",
                             color = NetflixColors.Red,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Black,

@@ -1,4 +1,4 @@
-name: Build WebFlix TV & Mobile Release APKs
+name: Build DavBox TV & Mobile Release APKs
 
 on:
   push:
@@ -64,14 +64,14 @@ jobs:
       - name: Upload TV Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WebFlixTV-release-apk
+          name: DavBox-TV-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Upload Mobile Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WebFlixMobile-release-apk
+          name: DavBox-Mobile-release-apk
           path: mobile/build/outputs/apk/release/mobile-release.apk
           if-no-files-found: error
 
@@ -80,21 +80,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk WebFlixTV-release.apk
-          cp mobile/build/outputs/apk/release/mobile-release.apk WebFlixMobile-release.apk
+          cp app/build/outputs/apk/release/app-release.apk DavBox-TV-release.apk
+          cp mobile/build/outputs/apk/release/mobile-release.apk DavBox-Mobile-release.apk
           SHORT_SHA="${GITHUB_SHA::7}"
           cat <<EOF > release_notes.md
           自动构建自 \`${GITHUB_REF_NAME}\` (${SHORT_SHA})，已开启 R8 代码优化与正式签名，直接点击下方对应设备的 APK 下载安装（无需解压）：
-          - **WebFlixTV-release.apk**：Android TV 电视端正式版
-          - **WebFlixMobile-release.apk**：Android 手机端正式版（浅色 Material 3 + 后台听音 + 睡眠定时）
+          - **DavBox-Mobile-release.apk**：Android 手机端正式版（浅色 Material 3 + 后台听音 + 睡眠定时）
+          - **DavBox-TV-release.apk**：Android TV 电视端正式版
 
-          > 提示：若此前安装过 Debug 版，请先卸载旧的 Debug 版再安装 Release 正式版；此后所有 Release 版本均可直接覆盖升级。
+          > 提示：应用已更名为 **DavBox / DavBox TV** 并换装全新 3D 立体影音魔方图标；包名与签名保持不变，已安装过旧版 Release APK 的设备可直接覆盖升级，服务器与进度零丢失。
           EOF
           if gh release view latest >/dev/null 2>&1; then
             gh release delete-asset latest WebFlixTV-debug.apk --yes >/dev/null 2>&1 || true
             gh release delete-asset latest WebFlixMobile-debug.apk --yes >/dev/null 2>&1 || true
-            gh release upload latest WebFlixTV-release.apk WebFlixMobile-release.apk --clobber
-            gh release edit latest --title "WebFlix TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
+            gh release delete-asset latest WebFlixTV-release.apk --yes >/dev/null 2>&1 || true
+            gh release delete-asset latest WebFlixMobile-release.apk --yes >/dev/null 2>&1 || true
+            gh release upload latest DavBox-TV-release.apk DavBox-Mobile-release.apk --clobber
+            gh release edit latest --title "DavBox TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           else
-            gh release create latest WebFlixTV-release.apk WebFlixMobile-release.apk --title "WebFlix TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
+            gh release create latest DavBox-TV-release.apk DavBox-Mobile-release.apk --title "DavBox TV & Mobile Release (${SHORT_SHA})" --notes-file release_notes.md --target "${GITHUB_SHA}"
           fi

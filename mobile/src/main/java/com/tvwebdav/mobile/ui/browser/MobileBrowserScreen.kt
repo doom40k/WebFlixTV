@@ -205,7 +205,7 @@ fun MobileBrowserScreen(
                 },
                 title = {
                     val folderTitle = uiState.currentPath.trimEnd('/').substringAfterLast('/').ifBlank {
-                        uiState.server?.name ?: "WebFlix"
+                        uiState.server?.name ?: "DavBox"
                     }
                     Column {
                         Text(

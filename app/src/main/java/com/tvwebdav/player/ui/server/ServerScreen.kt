@@ -130,7 +130,7 @@ fun ServerScreen(
                     .padding(horizontal = 16.dp)
             ) {
                 Text(
-                    text = "WEBFLIX",
+                    text = "DAVBOX",
                     color = NetflixColors.Red,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Black,

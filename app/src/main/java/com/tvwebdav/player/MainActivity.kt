@@ -132,7 +132,7 @@ private fun WebFlixTvAppHost(container: AppContainer) {
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(18.dp)
                     ) {
                         androidx.tv.material3.Text(
-                            text = "WEBFLIX TV",
+                            text = "DAVBOX TV",
                             color = NetflixColors.Red,
                             fontSize = 36.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Black,

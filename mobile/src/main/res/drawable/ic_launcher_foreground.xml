@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft ambient floor shadow beneath the isometric cube -->
+    <path
+        android:fillColor="#247F1620"
+        android:pathData="M34,80.5 C34,77.6 43,75.5 54,75.5 C65,75.5 74,77.6 74,80.5 C74,83.4 65,85.5 54,85.5 C43,85.5 34,83.4 34,80.5 Z" />
+
+    <!-- Top Face (bright coral-crimson lit from above) -->
+    <path android:pathData="M54,26.5 L77.8,40.25 L54,54 L30.2,40.25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="34"
+                android:startY="28"
+                android:endX="74"
+                android:endY="52"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF7B72" />
+                <item android:offset="1.0" android:color="#F44336" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left Face (deep ruby-crimson shadow side) -->
+    <path android:pathData="M30.2,40.25 L54,54 L54,81.5 L30.2,67.75 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="42"
+                android:endX="54"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#C62828" />
+                <item android:offset="1.0" android:color="#8E1520" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right Face (vibrant scarlet-red mid-tone side) -->
+    <path android:pathData="M54,54 L77.8,40.25 L77.8,67.75 L54,81.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="42"
+                android:endX="78"
+                android:endY="78"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#E53935" />
+                <item android:offset="1.0" android:color="#B71C1C" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top-edge glass bevel highlight -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M30.8,40.6 L54,54 L77.2,40.6 M54,54 L54,80.6" />
+
+    <!-- Soft drop shadow under Play glyph -->
+    <path
+        android:fillColor="#33590910"
+        android:pathData="M48.0,46.0 C46.8,45.3 45.3,46.2 45.3,47.6 L45.3,63.2 C45.3,64.6 46.8,65.5 48.0,64.8 L63.8,57.0 C65.1,56.3 65.1,54.5 63.8,53.8 Z" />
+
+    <!-- Crisp white rounded Play triangle centered on the cube -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48.0,44.8 C46.8,44.1 45.3,45.0 45.3,46.4 L45.3,62.0 C45.3,63.4 46.8,64.3 48.0,63.6 L63.8,55.8 C65.1,55.1 65.1,53.3 63.8,52.6 Z" />
+</vector>

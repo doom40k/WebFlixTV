@@ -323,7 +323,7 @@ class LanInputServer(
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>WebFlix TV · 手机扫码输入</title>
+<title>DavBox TV · 手机扫码输入</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -383,7 +383,7 @@ class LanInputServer(
 </head>
 <body>
 <div class="container">
-  <div class="brand"><h1>WEBFLIX</h1><span>TV 手机输入助手</span></div>
+  <div class="brand"><h1>DAVBOX</h1><span>TV 手机输入助手</span></div>
   <p class="subtitle">输入内容将实时同步到电视端，填好后可直接保存连接</p>
 
   <div class="card">
